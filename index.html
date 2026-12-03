@@ -1545,6 +1545,7 @@ table.sg-t.ctl th{font-size:9px;padding:4px 4px;white-space:normal;line-height:1
       <h2 class="section-title">📈 Avances KPIs · cómo la app nos ayuda a gestionar mejor al equipo</h2>
       <div class="sg-bar av-bar">
         <label>Periodo <select id="avPeriodo" onchange="avCambiarPeriodo(this.value)"><option value="0">Desde que arrancaron (todo)</option><option value="16">Últimas 16 semanas</option><option value="8">Últimas 8 semanas</option><option value="4">Últimas 4 semanas</option></select></label>
+        <label>Equipo <select id="avGrupo" onchange="avCambiarGrupo(this.value)"><option value="todos">Todos (mezclado)</option><option value="deg">Solo Degustación</option><option value="hib">Solo Híbrido</option><option value="prom">Solo Promotoría</option></select></label>
         <button class="pri" onclick="tkPorFacturar()" title="Tickets capturados con datos de facturación">🧾 Por facturar</button> <button class="pri" onclick="avCargar(true)" title="Volver a bajar todo el historial de capturas">↻ Actualizar historial</button>
         <span id="avEstado" style="font-size:12px;"></span>
       </div>
@@ -4073,6 +4074,10 @@ function boot(keepView){
    ===================================================================== */
 const AV_USUARIOS = ['KNAC01'];
 const AV = {caps:new Map(), est:{cargando:false, ok:false, n:0, err:null}, ult:0, C:null};
+AV.grupo = 'todos';
+const AV_GN = {deg:'degustadoras/es', hib:'híbridas/os', prom:'promotoras/es'};
+function avGrupoDe(u){ const r = String((u&&u.rol)||''); if(/DEGUST/i.test(r)) return 'deg'; if(/H[ÍI]BRID/i.test(r)) return 'hib'; if(/PROMOT/i.test(r)) return 'prom'; return 'otro'; }
+function avCambiarGrupo(v){ AV.grupo = v||'todos'; renderAvances(true); }
 const avPct = (a,b)=> b>0 ? a/b*100 : null;
 const avAvg = a=>{ const x=a.filter(v=>v!=null&&isFinite(v)); return x.length ? x.reduce((s,v)=>s+v,0)/x.length : null; };
 const avSemDe = iso=> Math.floor((new Date(iso+'T00:00:00Z').getTime() - Date.UTC(2025,11,29))/(7*864e5)) + 1;
@@ -4118,9 +4123,11 @@ function avCapsTodas(embSet){
   return out;
 }
 /* ---------- cálculo de todas las series por semana ---------- */
-function avCalcular(){
+function avCalcular(grupo){
+  grupo = grupo||'todos';
   const hoy = todayISO(), nHoy = avSemDe(hoy);
-  const emb = APP_DATA.equipo.filter(u=>u.perfil==='Embajador' && !/^VACANTE/i.test(u.nombre));
+  const emb = APP_DATA.equipo.filter(u=>u.perfil==='Embajador' && !/^VACANTE/i.test(u.nombre) && (grupo==='todos' || avGrupoDe(u)===grupo));
+  const demoSet = new Set(emb.filter(sgEsDemo).map(u=>u.usuario));
   const embSet = new Set(emb.map(u=>u.usuario));
   const caps = avCapsTodas(embSet);
   const W = {}, U = {};
@@ -4151,17 +4158,19 @@ function avCalcular(){
   const Mx = {capDia:c=>fechaLocal(c.fecha_registro), capsAll:caps, capsDia};
   const cs = (APP_DATA.cumplimiento_semanal||[]).filter(r=>SG_CAD.includes(r.cadena));
   const semMax = Math.min(nHoy, Math.max(...cs.map(r=>r.semana), 0));
+  const DD = {}; capsDia.forEach((set,k)=>{ if(!set.size) return; const n = avSemDe(k.slice(k.indexOf('|')+1)); const o = DD[n] || (DD[n]={d:0,t:0}); o.d++; o.t += set.size; });
   const nums = Object.keys(W).map(Number).filter(n=>n<=nHoy).sort((a,b)=>a-b);
   const filas = {};
   nums.forEach(n=>{
     const w = W[n], [f,t] = sgFechasSemana(n), v = [...w.vis.values()];
+    let visD = 0; w.vis.forEach((o,k)=>{ if(o.e.length && demoSet.has(k.slice(0,k.indexOf('|')))) visD++; });
     const visitas = v.filter(o=>o.e.length).length, cerr = v.filter(o=>o.e.length && o.s.some(s=>s>Math.min(...o.e))).length, est = estadia(w.vis);
     const rr = rutas.filter(a=>a.fecha>=f && a.fecha<=t), rcum = rr.filter(a=>realSet.has(a.usuario+'|'+a.fecha+'|'+a.tienda)).length;
     let as = null; try{ as = sgAsis(Mx, null, f, t); }catch(e){}
     filas[n] = {n, f, t, parcial:(t>hoy), cap:w.cap, act:w.users.size, adop:avPct(w.users.size, emb.length), porPers:w.users.size ? w.cap/w.users.size : null,
       visitas, cierre:avPct(cerr,visitas), estadia:avAvg(est), foto:avPct(w.rFoto,w.rN), geo:avPct(w.geoOk,w.geoN), ci:w.ci, co:w.co,
       ruta:avPct(rcum,rr.length), rutaProg:rr.length, asis:(as&&as.lab)?as.pct:null, asisLab:as?as.lab:0,
-      cad:w.cad, cadPz:w.cadPz, cadSeg:w.cadSeg, cadVenc:w.cadVenc, ant:avAvg(w.ant), gasto:w.gT, gastoN:w.gN, gastoVis:visitas>0&&w.gT>0 ? w.gT/visitas : null, tipos:w.tipos};
+      cad:w.cad, cadPz:w.cadPz, cadSeg:w.cadSeg, cadVenc:w.cadVenc, ant:avAvg(w.ant), gasto:w.gT, gastoN:w.gN, gastoVis:(visD>0&&w.gT>0) ? w.gT/visD : null, gastoPers:(w.users.size&&w.gT>0)?w.gT/w.users.size:null, visPers:w.users.size?visitas/w.users.size:null, tdia:(DD[n]&&DD[n].d)?DD[n].t/DD[n].d:null, diasT:DD[n]?DD[n].d:0, tipos:w.tipos};
     const cr = cs.filter(r=>r.semana===n), cu = cr.reduce((a,r)=>a+(r.cuota_uni||0),0), re = cr.reduce((a,r)=>a+(r.real_uni||0),0);
     filas[n].cuotaU = cu; filas[n].realU = re; filas[n].cuota = (cu>0 && re>0 && n<=semMax) ? avPct(re,cu) : null;
   });
@@ -4175,6 +4184,7 @@ function avCalcular(){
   emb.forEach(u=>{ per[u.usuario] = {u, nombre:nombreCorto(u.nombre), reg:(u.region==='FORÁNEAS'?'Foráneas':'Centro'), sem:{}}; });
   let P0 = []; try{ const M0 = sgModelo(typeof SG!=='undefined' && SG.sem ? SG.sem : sgSemanaDefault()); P0 = sgPersonas(M0).filter(p=>!p.vac).map(p=>({usuario:p.u.usuario, keys:p.keys, score:sgScore(p,M0), A:p.A})); AV.M0 = M0; }catch(e){ console.warn('avances: sgPersonas', e); }
   const keysDe = {}; P0.forEach(p=>keysDe[p.usuario]=p.keys);
+  if(grupo!=='todos'){ const KS = emb.map(u=>keysDe[u.usuario]).filter(Boolean); Object.keys(filas).forEach(k=>{ const n=+k; let cu=0, re=0; cs.forEach(r=>{ if(r.semana===n && KS.some(x=>x.has(sgKey(r.cadena,r.num_tienda)))){ cu+=r.cuota_uni||0; re+=r.real_uni||0; } }); filas[n].cuotaU=cu; filas[n].realU=re; filas[n].cuota=(cu>0&&re>0&&n<=semMax)?avPct(re,cu):null; }); }
   orden.forEach(n=>{
     const [f,t] = sgFechasSemana(n);
     emb.forEach(u=>{
@@ -4192,7 +4202,7 @@ function avCalcular(){
     });
   });
   P0.forEach(p=>{ if(per[p.usuario]){ per[p.usuario].score = p.score; per[p.usuario].A = p.A; } });
-  return {hoy, nHoy, emb, filas, orden, ini, per, semMax, nCaps:caps.length, TK, capsDia, realSet, Mx};
+  return {grupo, hoy, nHoy, emb, filas, orden, ini, per, semMax, nCaps:caps.length, TK, capsDia, realSet, Mx};
 }
 /* ---------- gráficas SVG ---------- */
 function avFmt(v, o){ if(v==null||!isFinite(v)) return '—'; if(o.pct) return Math.round(v)+'%'; if(o.money) return '$'+Math.round(v).toLocaleString('es-MX'); return (o.dec ? v.toFixed(o.dec) : Math.round(v).toLocaleString('es-MX')) + (o.suf||''); }
@@ -4261,7 +4271,8 @@ function renderAvances(sinRecarga){
   const box = document.getElementById('avBody'); if(!box) return;
   try{
     if(AV.est.cargando){ avPintaEstado(); box.innerHTML = '<div class="sg-empty big">⏳ Bajando el historial completo de capturas del equipo… <b>'+AV.est.n+'</b><br><span style="font-size:13px;">Se arma sola al terminar. La primera vez tarda más; después queda en memoria.</span></div>'; return; }
-    const C = AV.C = avCalcular(); avPintaEstado();
+    const C = AV.C = avCalcular(AV.grupo); avPintaEstado();
+    const selG = document.getElementById('avGrupo'); if(selG) selG.value = AV.grupo;
     const sel = document.getElementById('avPeriodo'); if(sel) sel.value = String(AV.ult);
     let nums = C.orden.filter(n=>n>=C.ini && n<=C.nHoy); if(AV.ult>0) nums = nums.slice(-AV.ult);
     if(!nums.length){ box.innerHTML = '<div class="sg-empty big">Aún no hay capturas suficientes para mostrar avances.</div>'; return; }
@@ -4297,7 +4308,7 @@ function renderAvances(sinRecarga){
       avBarras('Caducidades capturadas','Lotes nuevos y seguimientos por semana',lab,[{n:'Lotes nuevos',c:'#dd6b3a',v:V('cad').map(v=>v||0)},{n:'Seguimientos',c:'#b6ad49',v:V('cadSeg').map(v=>v||0)}]),
       avLinea('Anticipación al capturar caducidades','Días entre la captura y la fecha de caducidad (más = mejor)',lab,[{n:'Días de anticipación',c:'#dd6b3a',v:V('ant')}],{dec:0,suf:' d'}),
       avBarras('Gasto capturado (tickets)','Pesos por semana',lab,[{n:'Gasto',c:'#8a6d3b',v:V('gasto').map(v=>v||0)}],{money:true}),
-      avLinea('Gasto por visita','Pesos de gasto ÷ visitas con check-in',lab,[{n:'$ por visita',c:'#8a6d3b',v:V('gastoVis')}],{money:true})
+      avLinea('Gasto por visita','Pesos de gasto ÷ visitas con check-in de degustación/híbrido (sin promotoría)',lab,[{n:'$ por visita',c:'#8a6d3b',v:V('gastoVis')}],{money:true})
     ].join('');
     /* insights */
     const ins = avInsights(C, nums.length>=4 ? C.orden.filter(n=>n>=C.ini && n<=C.nHoy) : nums);
@@ -4322,6 +4333,54 @@ function renderAvances(sinRecarga){
     rojos.forEach(p=>acciones.push(`${p.nombre}: ${p.r3!=null&&p.r3<80?'ruta '+Math.round(p.r3)+'%':''}${p.r3!=null&&p.r3<80&&p.c3!=null&&p.c3<70?' · ':''}${p.c3!=null&&p.c3<70?'check-out '+Math.round(p.c3)+'%':''} en las últimas 3 semanas — platicar y acordar plan.`));
     if(!acciones.length) acciones.push('Sin alertas fuertes en las últimas 3 semanas cerradas. Mantener el ritmo y subir la vara de la meta.');
     const nCerr = cerr.length;
+    /* ---- v188: comparativo por tipo de puesto (no se promedia degustación con promotoría) ---- */
+    const gruposHtml = (()=>{
+      const GR = [['deg','Degustación','#b6ad49'],['hib','Híbrido','#5b8fa8'],['prom','Promotoría','#a176b1']];
+      const CG = {}; GR.forEach(([k])=>{ try{ const c = (AV.grupo===k) ? C : avCalcular(k); if(c && c.emb.length) CG[k]=c; }catch(e){ console.warn('grupo',k,e); } });
+      const ks = GR.filter(([k])=>CG[k]); if(ks.length<2) return '';
+      const cer4 = c=>c.orden.filter(n=>!c.filas[n].parcial && c.filas[n].cap>0).slice(-4);
+      const m4 = (k,f)=>{ const c = CG[k]; return avAvg(cer4(c).map(n=>f(c.filas[n]))); };
+      const fx = {n:v=>v==null?'—':v.toFixed(1), p:v=>v==null?'—':Math.round(v)+'%', m:v=>v==null?'—':Math.round(v)+' min', h:v=>v==null?'—':v.toFixed(1)+' h', $:v=>v==null?'—':sgM(v), i:v=>v==null?'—':Math.round(v)};
+      const filasM = [
+        ['Personas en la medición', k=>CG[k].emb.length, 'i'],
+        ['Capturas por persona activa / semana', k=>m4(k,f=>f.porPers), 'n'],
+        ['Visitas por persona activa / semana', k=>m4(k,f=>f.visPers), 'n'],
+        ['Tiendas por día trabajado', k=>m4(k,f=>f.tdia), 'n'],
+        ['Estadía promedio por tienda', k=>m4(k,f=>f.estadia), 'm'],
+        ['Horas en tienda por día (aprox.)', k=>m4(k,f=>(f.tdia!=null&&f.estadia!=null)?f.tdia*f.estadia/60:null), 'h'],
+        ['Visitas con check-out', k=>m4(k,f=>f.cierre), 'p'],
+        ['Con foto', k=>m4(k,f=>f.foto), 'p'],
+        ['Dentro de la tienda (GPS)', k=>m4(k,f=>f.geo), 'p'],
+        ['Cumplimiento de ruta', k=>m4(k,f=>f.ruta), 'p'],
+        ['Gasto de tickets por persona activa / semana', k=>k==='prom'?null:m4(k,f=>f.gastoPers), '$']
+      ];
+      const rows = filasM.map(([nom,fn,t])=>`<tr><td>${nom}</td>${ks.map(([k])=>`<td class="num"><b>${fx[t](fn(k))}</b></td>`).join('')}</tr>`).join('');
+      const g = (k,f)=>CG[k]?m4(k,f):null;
+      const ins = [];
+      if(CG.prom && (CG.deg||CG.hib)){
+        const o = CG.deg?'deg':'hib', nm = {deg:'Degustación',hib:'Híbrido'}[o];
+        const pt = g('prom',f=>f.tdia), pe = g('prom',f=>f.estadia), ot = g(o,f=>f.tdia), oe = g(o,f=>f.estadia);
+        if(pt!=null&&ot!=null) ins.push(['info',`Promotoría recorre ${pt.toFixed(1)} tiendas por día${pe!=null?` con ${Math.round(pe)} min en cada una`:''}; ${nm} hace ${ot.toFixed(1)} tienda(s) por día${oe!=null?` y se queda ${Math.round(oe)} min`:''}.${pt>=ot*1.5?' Por eso no se deben comparar con el mismo estándar de estadía.':''}`]);
+        const pc = g('prom',f=>f.cierre), oc = g(o,f=>f.cierre);
+        if(pc!=null&&oc!=null&&Math.abs(pc-oc)>=10) ins.push([pc<oc?'bad':'good',`Check-out: Promotoría ${Math.round(pc)}% vs ${nm} ${Math.round(oc)}%. ${pc<oc?'Con 4–5 tiendas al día se les olvida cerrar la visita; reforzar con ellas.':'Promotoría cierra mejor sus visitas.'}`]);
+        const pr = g('prom',f=>f.ruta), orr = g(o,f=>f.ruta);
+        if(pr!=null&&orr!=null&&Math.abs(pr-orr)>=10) ins.push([pr<orr?'bad':'good',`Ruta: Promotoría ${Math.round(pr)}% vs ${nm} ${Math.round(orr)}%.`]);
+      }
+      const ser = (fn)=>ks.map(([k,nm,c])=>({n:nm, c, v:nums.map(n=>{ const f = CG[k].filas[n]; return (f&&f.cap>0)?fn(f):null; })}));
+      const gr = [
+        avLinea('Estadía por tienda, por tipo de puesto','Minutos entre check-in y check-out',lab,ser(f=>f.estadia),{dec:0,suf:' min'}),
+        avLinea('Tiendas por día trabajado','Tiendas distintas con captura en un mismo día',lab,ser(f=>f.tdia),{dec:1}),
+        avLinea('Visitas por persona activa','Visitas con check-in por persona y por semana',lab,ser(f=>f.visPers),{dec:1}),
+        avLinea('Cumplimiento de ruta','Tiendas programadas que sí se visitaron',lab,ser(f=>f.ruta),{pct:true,meta:90}),
+        avLinea('Visitas con check-out','% de visitas cerradas',lab,ser(f=>f.cierre),{pct:true,meta:90}),
+        avLinea('Gasto de tickets por persona activa','Pesos por semana (la promotoría no captura gasto)',lab,ks.filter(([k])=>k!=='prom').map(([k,nm,c])=>({n:nm,c,v:nums.map(n=>{ const f=CG[k].filas[n]; return (f&&f.cap>0)?f.gastoPers:null; })})),{money:true})
+      ].join('');
+      return `<div class="av-panel" style="margin-bottom:12px;"><div class="sg-sec">👥 Por tipo de puesto <small>(promedio de las últimas 4 semanas cerradas de cada grupo; sin mezclar degustación con promotoría)</small></div>
+        <div style="overflow:auto;"><table class="av-tb"><thead><tr><th>Indicador</th>${ks.map(([k,nm])=>`<th>${nm}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+        ${ins.length?`<ul class="av-ul" style="margin-top:8px;">${ins.map(([t,x])=>`<li class="av-i ${t}">${icono[t]||''} ${sgEsc(x)}</li>`).join('')}</ul>`:''}
+        <div class="av-grid" style="margin-top:10px;">${gr}</div>
+        <div class="av-foot">Promedio por persona activa (con al menos una captura esa semana), así las vacantes o ausencias no diluyen el dato. Usa el filtro "Equipo" de arriba para ver todo Avances solo de un puesto.</div></div>`;
+    })();
     /* ---- gastos y captura de tickets ---- */
     const gastosHtml = (()=>{
       const demos = C.emb.filter(sgEsDemo), dSet = new Set(demos.map(u=>u.usuario));
@@ -4376,10 +4435,11 @@ function renderAvances(sinRecarga){
         <div class="av-foot">Solo demostradoras/es (las promotoras no capturan gasto). Charolas = degustaciones registradas. $/charola en rojo = 2× la mediana del equipo (${sgM(med)}).</div></div>`;
     })();
     box.innerHTML = `
-      <div class="av-hero"><b>Evolución desde que el equipo adoptó la app</b><span>Arranque: semana ${avEtq(C.ini)} (${sgFmtCorta(sgFechasSemana(C.ini)[0])}) · ${nCerr} semanas cerradas · ${C.emb.length} embajadoras/es en la medición · ${sgN(C.nCaps)} capturas analizadas. Las tarjetas comparan ${avEtq(pri)} contra ${avEtq(ult)}.</span></div>
+      <div class="av-hero"><b>Evolución desde que el equipo adoptó la app</b><span>Arranque: semana ${avEtq(C.ini)} (${sgFmtCorta(sgFechasSemana(C.ini)[0])}) · ${nCerr} semanas cerradas · ${C.emb.length} ${AV.grupo==='todos'?'embajadoras/es':AV_GN[AV.grupo]} en la medición · ${sgN(C.nCaps)} capturas analizadas. Las tarjetas comparan ${avEtq(pri)} contra ${avEtq(ult)}.</span></div>
       ${kpis}
       <div class="av-two"><div class="av-panel"><div class="sg-sec">💡 Insights: qué mejoró y qué no</div><ul class="av-ul">${inHtml}</ul></div>
       <div class="av-panel"><div class="sg-sec">🔧 Qué corregir ya</div><ul class="av-ul">${acciones.map(a=>`<li class="av-i warn">• ${sgEsc(a)}</li>`).join('')}</ul>${verdes.length?`<div class="sg-sec" style="margin-top:10px;">⭐ Lo que está funcionando</div><ul class="av-ul"><li class="av-i good">${verdes.map(p=>sgEsc(p.nombre)).join(', ')} sostienen resultados de 4–5 estrellas.</li></ul>`:''}</div></div>
+      ${gruposHtml}
       ${gastosHtml}
       <div class="av-grid">${graf}</div>
       <div class="av-panel" style="margin-top:12px;"><div class="sg-sec">⭐ Cuadro de honor y su evolución <small>(puntos oficiales de la semana ${SG&&SG.sem?SG.sem:sgSemanaDefault()}: bono ${Math.round(SG_PESOS.bono*100)}% · distribución ${Math.round(SG_PESOS.dist*100)}% · ruta ${Math.round(SG_PESOS.ruta*100)}%; la línea es el índice semanal bono+ruta de las últimas 10 semanas)</small></div>
