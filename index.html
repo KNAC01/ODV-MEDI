@@ -16375,7 +16375,7 @@ function sgMaterialSet(v){ try{ const x = parseFloat(String(v).replace(/[$,\s]/g
 function sgCostoDegustarHtml(M){
   const [fMes] = sgFechasSemana(M.weeks[0]);
   const diasMes = new Date(+M.t0.slice(0,4), +M.t0.slice(5,7), 0).getDate(), diasVent = M.done.length*7, nSemP = Math.max(1, M.done.length);
-  const P = sgInvPers(M,'','Degustación'); if(!P.length) return '';
+  const P = sgInvPers(M,'','Degustación'); window._sgCD = null; if(!P.length) return '';
   const us = new Set(P.map(p=>p.u.usuario));
   const enP = (x,f,t)=>{ const d=fechaLocal(x.fecha_registro); return d>=f&&d<=t; };
   const filas = P.map(p=>{ const c = sgCostoPers(p.u); return {nombre:nombreCorto(p.u.nombre), rol:p.u.rol, ...c, mes:c.costo/diasMes*diasVent, sem:c.costo/diasMes*7}; }).sort((a,b)=>b.costo-a.costo);
@@ -16391,6 +16391,7 @@ function sgCostoDegustarHtml(M){
   const mat = usaReal ? matReal : estMes, matMes = mat, matSem = usaReal ? matReal/nSemP : estSem;
   const totMes = nomMes+gMes+matMes, totSem = nomSem+gSem+matSem;
   const I = sgInvCalc(M,'','so','Degustación'), ch = sgCharolas(M);
+  window._sgCD = {dM,dS,totMes,totSem,nomMes,nomSem,gMes,gSem,matMes,matSem,usaReal,sellMes:I.T.sellMes,sellSem:I.T.sellSem,sellMesSI:I.T.sellMesSI,sellSemSI:I.T.sellSemSI,n:P.length};
   const est = filas.filter(f=>f.est);
   const prom = sgInvPers(M,'','Promotoría');
   const pct = (a,b)=> b>0 ? (Math.round(a/b*1000)/10).toLocaleString('es-MX')+'%' : '—';
@@ -16510,7 +16511,11 @@ function sgSlideResumen(M, CAD){
   const stack = `<div class="sg-stack">${porCad.map(x=>`<i style="width:${sgPct(x.a.cuota,A.cuota)}%;background:${COL[x.c]}" title="${SG_NOM[x.c]} ${sgP(sgPct(x.a.cuota,A.cuota),1)}">${sgPct(x.a.cuota,A.cuota)>=7?SG_NOM[x.c]+' '+sgP(sgPct(x.a.cuota,A.cuota)):''}</i>`).join('')}</div>`;
   // inversión por día
   const I = sgInvCalc(M,'','so');
-  const inv = `<div class="sg-inv lg"><div><span>NÓMINA / SELL OUT</span><b>${sgP(sgPct(I.T.nSem,I.T.sellSem),1)}</b><em>semana · mes S${M.weeks[0]}–S${M.sem}: <b style="font-size:inherit!important">${sgP(sgPct(I.T.nMes,I.T.sellMes),1)}</b> · ${sgM(I.T.nMes)} en el mes</em></div><div><span>GASTO DE DEGUSTACIÓN / SELL OUT</span><b>${(v=>v==null||!isFinite(v)?'—':(Math.round(v*10)/10).toLocaleString('es-MX')+'%')(sgPct(I.T.gS,I.T.sellSem))}</b><em>semana · mes: <b style="font-size:inherit!important">${(v=>v==null||!isFinite(v)?'—':(Math.round(v*10)/10).toLocaleString('es-MX')+'%')(sgPct(I.T.gM,I.T.sellMes))}</b> · ${sgM(I.T.gM)} en el mes</em></div><div><span>INVERSIÓN / SELL OUT</span><b>${sgP(sgPct(I.T.iSem,I.T.sellSem),1)}</b><em>semana · mes: <b style="font-size:inherit!important">${sgP(sgPct(I.T.iMes,I.T.sellMes),1)}</b> · $${I.T.iSem>0?sgN(I.T.sellSem/I.T.iSem,2):'—'} de sell out por cada $1</em></div><div class="si"><span>ESCENARIO SELL IN (a costo facturado)</span><b>${sgP(sgPct(I.T.iSem,I.T.sellSemSI),1)}</b><em>semana · mes: <b style="font-size:inherit!important">${sgP(sgPct(I.T.iMes,I.T.sellMesSI),1)}</b> · rentabilidad mes ${sgP(I.T.rentMes,0)}</em></div></div>${sgGastoNota()}`;
+  const cdHtml = sgCostoDegustarHtml(M), CD = window._sgCD;
+  const d1 = v=>(v==null||!isFinite(v))?'—':(Math.round(v*10)/10).toLocaleString('es-MX')+'%';
+  const mes$ = v=>(v==null||!isFinite(v))?'—':sgM(v);
+  const cdCard = CD ? `<div><span>COSTO DE DEGUSTAR · nómina demo + tickets + material</span><b>${mes$(CD.totMes)}</b><em>en el mes S${M.weeks[0]}–S${M.sem} · promedio <b style="font-size:inherit!important">${mes$(CD.dM>0?CD.totMes/CD.dM:null)}</b> por día-demo (${sgN(CD.dM)} días trabajados) · <b style="font-size:inherit!important">${mes$(CD.n>0?CD.totMes/CD.n*I.diasMes/I.diasVent:null)}</b> por demo al mes<br>nómina ${mes$(CD.nomMes)} · tickets ${mes$(CD.gMes)} · material${CD.usaReal?'':' est.'} ${mes$(CD.matMes)}<br>= <b style="font-size:inherit!important">${d1(sgPct(CD.totMes,CD.sellMesSI))}</b> del sell out a costo facturado (semana ${d1(sgPct(CD.totSem,CD.sellSemSI))})</em></div>` : null;
+  const inv = `<div class="sg-inv lg"><div><span>NÓMINA / SELL OUT (a costo facturado)</span><b>${d1(sgPct(I.T.nSem,I.T.sellSemSI))}</b><em>semana · mes S${M.weeks[0]}–S${M.sem}: <b style="font-size:inherit!important">${d1(sgPct(I.T.nMes,I.T.sellMesSI))}</b> · ${sgM(I.T.nMes)} en el mes<br>sell out a precio sell in: ${sgM(I.T.sellMesSI)} en el mes</em></div>${cdCard||`<div><span>GASTO DE DEGUSTACIÓN / SELL OUT</span><b>${(v=>v==null||!isFinite(v)?'—':(Math.round(v*10)/10).toLocaleString('es-MX')+'%')(sgPct(I.T.gS,I.T.sellSem))}</b><em>semana · mes: <b style="font-size:inherit!important">${(v=>v==null||!isFinite(v)?'—':(Math.round(v*10)/10).toLocaleString('es-MX')+'%')(sgPct(I.T.gM,I.T.sellMes))}</b> · ${sgM(I.T.gM)} en el mes</em></div>`}<div><span>INVERSIÓN / SELL OUT</span><b>${sgP(sgPct(I.T.iSem,I.T.sellSem),1)}</b><em>semana · mes: <b style="font-size:inherit!important">${sgP(sgPct(I.T.iMes,I.T.sellMes),1)}</b> · $${I.T.iSem>0?sgN(I.T.sellSem/I.T.iSem,2):'—'} de sell out por cada $1</em></div><div class="si"><span>ESCENARIO SELL IN (a costo facturado)</span><b>${sgP(sgPct(I.T.iSem,I.T.sellSemSI),1)}</b><em>semana · mes: <b style="font-size:inherit!important">${sgP(sgPct(I.T.iMes,I.T.sellMesSI),1)}</b> · rentabilidad mes ${sgP(I.T.rentMes,0)}</em></div></div>${sgGastoNota()}`;
   const tiendasVac = new Set(); vacs.forEach(p=>p.keys.forEach(k=>tiendasVac.add(k)));
   const notaMix = `<b>Distribución vs mix:</b> distribución = % de combinaciones objetivo (tienda-código) con venta · mix con inventario = % con piezas hoy en tienda (menor = quiebres, surtir; mayor = producto parado). Objetivo ${SG_OBJ_DIST}%.`;
   const nota = `<b>${act.length} personas activas</b>${vacs.length?` y <b>${vacs.length} vacante(s)</b> (${tiendasVac.size} tiendas sin persona)`:''} · <b>${[...M.st.values()].filter(o=>o.cuota>0).length} tiendas</b> con cuota · las tiendas compartidas (promotoría + degustación) cuentan una sola vez en los totales.`;
@@ -16523,7 +16528,7 @@ function sgSlideResumen(M, CAD){
   </div>
   <div class="sg-two2"><div><div class="sg-sec">Cubrimiento de cuota por cadena <small>(la línea marca el ritmo esperado ${sgP(M.esperado)})</small></div><div class="sg-cbars">${barras}</div><div class="sg-sec" style="margin-top:12px;">Participación de cada cadena en la cuota total</div>${stack}</div>
   <div><div class="sg-sec">Inversión del equipo <small>(sobre las tiendas atendidas)</small></div>${inv}</div></div>
-  ${sgCostoDegustarHtml(M)}
+  ${cdHtml}
   <div class="sg-foot" style="font-size:11px;line-height:1.3">${nota} · Sell in = piezas vendidas al costo facturado 2026 (≈${sgN(sgPromedio(M.stores.map(s=>s.ratio_sellin).filter(x=>x>0))*100,0)}% del precio público).</div>`;
   return sgSlide('resumen','Resumen · Seguimiento de cuentas clave ODV', `Cuota ${M.mes.nom}: S${M.weeks[0]}–S${M.weeks[M.weeks.length-1]} ${M.mes.k==='noviembre'?'repartida por peso semanal':'repartida pareja'} · Real al corte de la semana ${M.sem}`, body);
 }
