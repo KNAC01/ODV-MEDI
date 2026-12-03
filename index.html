@@ -1857,6 +1857,17 @@ table.sg-t.ctl th{font-size:9px;padding:4px 4px;white-space:normal;line-height:1
           <tbody id="cumpIncumplimientoBody"></tbody>
         </table>
       </div>
+      <div style="display:flex; align-items:center; justify-content:space-between; margin:0 0 4px;">
+        <h3 style="font-size:14px; color:var(--brand-dark); margin:0;">🗓 Inasistencia — días planeados sin ninguna captura</h3>
+        <button class="btn btn-outline" style="font-size:11.5px; padding:4px 10px;" onclick="exportarCumplimientoTabla('asistencia')">⬇ Excel</button>
+      </div>
+      <div id="cumpAsisResumen" style="font-size:12px; color:var(--ink-soft); margin:0 0 8px;"></div>
+      <div class="table-scroll" style="margin-bottom:22px;">
+        <table>
+          <thead><tr id="cumpAsistenciaBodyHead"><th>Persona</th><th>Usuario</th><th>Fecha</th><th>Tiendas programadas</th><th>Motivo probable</th></tr></thead>
+          <tbody id="cumpAsistenciaBody"></tbody>
+        </table>
+      </div>
       <p id="cumpHistoricoNota" style="font-size:11px; color:var(--ink-soft); margin-top:14px;"></p>
     </section>
 
@@ -8556,6 +8567,31 @@ function renderCumplimiento(){
   };
   window.render_cumpIncumplimientoBody();
 
+  /* v192: Inasistencia = día con ruta planeada en el que la persona NO capturó nada (ni en su tienda ni en otra). Ir a otra tienda cuenta como asistencia. */
+  const capsDiaAny = new Set(capturas.filter(c=>c.fecha_registro).map(c=>c.usuario+'|'+fechaLocal(c.fecha_registro)));
+  const diasPlan = new Map();
+  plan.forEach(a=>{ const k=a.usuario+'|'+a.fecha; let o=diasPlan.get(k); if(!o){ o={usuario:a.usuario, nombre:a.nombre, fecha:a.fecha, tiendas:[], cadenas:new Set()}; diasPlan.set(k,o); } o.tiendas.push(a.tienda); if(a.cadena) o.cadenas.add(a.cadena); });
+  const diasPasados = [...diasPlan.values()].filter(o=>o.fecha<hoy0);
+  const inasis = diasPasados.filter(o=>!capsDiaAny.has(o.usuario+'|'+o.fecha)).map(o=>{
+    const kDia = o.usuario+'|'+o.fecha;
+    const motivo = (otrosTiposPorPersonaFecha[kDia] && TIPO_DIA_MAP[otrosTiposPorPersonaFecha[kDia]]) || 'Sin ninguna captura ese día — posible inasistencia o registro pendiente';
+    const d = new Date(o.fecha+'T12:00:00');
+    return {...o, nombre_corto:nombreCorto(o.nombre), dia:d.toLocaleDateString('es-MX',{weekday:'short'}), tiendasTxt:o.tiendas.join(', '), motivo};
+  });
+  const asR = document.getElementById('cumpAsisResumen');
+  if(asR){ const n = diasPasados.length, f = inasis.length; asR.innerHTML = n ? `Asistencia del filtro: <b>${n-f} de ${n}</b> días planeados con captura (<b style="color:${f===0?'var(--good)':(f/n>0.1?'var(--bad)':'var(--warn)')}">${Math.round((n-f)/n*100)}%</b>) · ${f} día(s) sin captura. El día de hoy no se cuenta hasta que termine.` : 'No hay días planeados vencidos en este filtro.'; }
+  window._cumpAsistenciaBodyRows = inasis;
+  window.render_cumpAsistenciaBody = function(){
+    const rows2 = window._cumpAsistenciaBodyRows || [];
+    const head = document.getElementById('cumpAsistenciaBodyHead');
+    if(head) head.innerHTML = `${colHead('cumpAsistenciaBody','nombre_corto','Persona',false)}${colHead('cumpAsistenciaBody','usuario','Usuario',false)}${colHead('cumpAsistenciaBody','fecha','Fecha',false)}<th>Tiendas programadas</th><th>Motivo probable</th>`;
+    const filas = ordenarFilas('cumpAsistenciaBody', rows2, 'fecha');
+    document.getElementById('cumpAsistenciaBody').innerHTML = filas.length
+      ? filas.map(a=>`<tr><td>${nombreCorto(a.nombre)}</td><td>${a.usuario}</td><td>${a.fecha} <small>${a.dia}</small></td><td>${a.tiendasTxt}</td><td>${a.motivo}</td></tr>`).join('')
+      : `<tr><td colspan="5" class="empty-state">Sin inasistencias — todos los días planeados y ya vencidos tienen captura en este filtro. 🎉</td></tr>`;
+  };
+  window.render_cumpAsistenciaBody();
+
   try{  /* v176: capturas con el reloj del celular desfasado */
     let rb = document.getElementById('cumpRelojBox');
     if(!rb){ const ref = document.getElementById('cumpReconocimientos'); if(ref){ rb = document.createElement('div'); rb.id = 'cumpRelojBox'; rb.style.cssText = 'margin:0 0 16px;'; ref.parentNode.insertBefore(rb, ref); } }
@@ -8580,7 +8616,7 @@ function renderCumplimiento(){
 
   renderInsightsCumplimiento({filasPersona, filasCadena, filasCluster, incump, plan, cumplidas, desde, hasta});
 
-  window._cumplimientoExport = {filasPersona, filasCadena, filasCluster, incump};
+  window._cumplimientoExport = {filasPersona, filasCadena, filasCluster, incump, inasis};
 
   const notaHist = document.getElementById('cumpHistoricoNota');
   if(notaHist){
@@ -8648,6 +8684,9 @@ function exportarCumplimientoTabla(tipo){
   } else if(tipo==='cluster'){
     exportarCSV(`cumplimiento_cluster_${todayISO()}.csv`, ['Cluster','Planeadas','Cumplidas','%'],
       d.filasCluster.map(c=>[c.cluster, c.planeadas, c.cumplidas, c.pct]));
+  } else if(tipo==='asistencia'){
+    exportarCSV(`inasistencia_${todayISO()}.csv`, ['Persona','Usuario','Fecha','Tiendas programadas','Motivo'],
+      (d.inasis||[]).map(a=>[nombreCorto(a.nombre), a.usuario, a.fecha, a.tiendasTxt, a.motivo]));
   } else if(tipo==='incumplimiento'){
     exportarCSV(`incumplimiento_ruta_${todayISO()}.csv`, ['Persona','Fecha','Tienda','Cadena','Motivo'],
       d.incump.map(a=>[nombreCorto(a.nombre), a.fecha, a.tienda, a.cadena||'', a.motivo]));
