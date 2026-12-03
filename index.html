@@ -16361,6 +16361,14 @@ const SG_NOM_PERS = {fuente:'Salarios y carga social – Comercial 2026 (cálcul
 function sgCostoPers(u){ let r = SG_NOM_PERS.p[u.usuario];
   if(!r){ const tk = s=>new Set(String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().split(/[^A-Z]+/).filter(x=>x.length>2&&x!=='COMODIN')); const a = tk(u.nombre); let best=null, bs=1; Object.values(SG_NOM_PERS.p).forEach(o=>{ const sc=[...tk(o.n)].filter(x=>a.has(x)).length; if(sc>bs){ bs=sc; best=o; } }); r = best; }
   if(r) return {costo:r.c, sueldo:r.s, puesto:r.p, est:false}; const demo = sgEsDemo(u); return {costo:demo?SG_NOM_PERS.demo:SG_NOM_PERS.prom, sueldo:null, puesto:demo?'EMBAJADORA DE MARCA':'PROMOTOR DE VENTAS', est:true, base:demo?'promedio de embajadoras de marca':'promedio de promotores'}; }
+/* v194: dotación mensual de material por persona de degustación (cantidad) y costo unitario. epp = por día trabajado; con = consumible por charola. */
+const SG_MAT_DOT = [['Red de cabello negra',19,1.46,'epp'],['Guantes transparentes',38,0.35,'epp'],['Guantes negros (nitrilo)',38,0.97,'epp'],['Cubreboca negro',38,0.78,'epp'],['Vaso 2 oz',300,0.72,'con'],['Capacillos No. 69',900,0.20,'con'],['Capacillos No. 72',150,0.21,'con'],['Cucharitas desechables',300,0.12,'con'],['Papel alimenticio brandeado',150,0.07,'con'],['Palillos',150,0.06,'con']];
+const SG_MAT_DIAS_BASE = 19;      /* la dotación está pensada para ~19 días trabajados al mes (1 red y 2 guantes/cubrebocas por día) */
+const SG_MAT_CHAR_DIA = 2;        /* supuesto: charolas por día que cubre la dotación de consumibles (editable aquí) */
+const sgMatTot = t => SG_MAT_DOT.filter(x=>x[3]===t).reduce((a,x)=>a+x[1]*x[2],0);
+const SG_MAT_PERS_MES = SG_MAT_DOT.reduce((a,x)=>a+x[1]*x[2],0);
+const SG_MAT_EPP_DIA = sgMatTot('epp')/SG_MAT_DIAS_BASE;
+const SG_MAT_CON_CHAR = sgMatTot('con')/(SG_MAT_DIAS_BASE*SG_MAT_CHAR_DIA);
 const SG_MAT_KEY = 'delico_odv_sg_material_v1';
 function sgMaterialGet(){ try{ const v = parseFloat(localStorage.getItem(SG_MAT_KEY)); return isFinite(v)&&v>=0 ? v : null; }catch(e){ return null; } }
 function sgMaterialSet(v){ try{ const x = parseFloat(String(v).replace(/[$,\s]/g,'')); if(isFinite(x)&&x>=0) localStorage.setItem(SG_MAT_KEY,String(x)); else localStorage.removeItem(SG_MAT_KEY); }catch(e){} try{ renderSeguimiento(); }catch(e){} }
@@ -16374,7 +16382,13 @@ function sgCostoDegustarHtml(M){
   const nomMes = filas.reduce((a,f)=>a+f.mes,0), nomSem = filas.reduce((a,f)=>a+f.sem,0), nomMens = filas.reduce((a,f)=>a+f.costo,0);
   const tk = M.caps.filter(x=>x.tipo==='gasto_ticket' && us.has(x.usuario));
   const gMes = tk.filter(x=>enP(x,fMes,M.t0)).reduce((a,x)=>a+(parseFloat(x.total)||0),0), gSem = tk.filter(x=>enP(x,M.f0,M.t0)).reduce((a,x)=>a+(parseFloat(x.total)||0),0);
-  const mat = sgMaterialGet(), matMes = mat||0, matSem = matMes/nSemP;
+  const diasW = (f,t)=>{ const st = new Set(); M.caps.forEach(x=>{ if(us.has(x.usuario) && x.fecha_registro){ const d = M.capDia(x); if(d>=f && d<=t) st.add(x.usuario+'|'+d); } }); return st.size; };
+  const chD = sgCharolas(M);
+  const dM = diasW(fMes,M.t0), dS = diasW(M.f0,M.t0);
+  const estMes = dM*SG_MAT_EPP_DIA + chD.mes*SG_MAT_CON_CHAR, estSem = dS*SG_MAT_EPP_DIA + chD.sem*SG_MAT_CON_CHAR;
+  const dotMes = SG_MAT_PERS_MES*P.length*diasVent/diasMes, dotSem = SG_MAT_PERS_MES*P.length*7/diasMes;
+  const matReal = sgMaterialGet(), usaReal = matReal!=null;
+  const mat = usaReal ? matReal : estMes, matMes = mat, matSem = usaReal ? matReal/nSemP : estSem;
   const totMes = nomMes+gMes+matMes, totSem = nomSem+gSem+matSem;
   const I = sgInvCalc(M,'','so','Degustación'), ch = sgCharolas(M);
   const est = filas.filter(f=>f.est);
@@ -16386,13 +16400,15 @@ function sgCostoDegustarHtml(M){
   <div class="sg-two2"><div><table class="av-tb" style="width:100%"><thead><tr><th>Rubro</th><th>Semana</th><th>Periodo</th></tr></thead><tbody>
     ${row(`Nómina de ${filas.length} personas`, nomSem, nomMes, `sueldo + prestaciones + carga social + vales · ${sgM(nomMens)} al mes`)}
     ${row('Gastos de degustación (tickets)', gSem, gMes, 'insumos y producto que compran con ticket')}
-    <tr><td>Gastos de material<br><small style="color:var(--ink-soft)">vasitos, servilletas, no consumibles · pendiente de recibir</small><br>${matIn}</td><td class="num">${mat==null?'—':sgM(matSem)}</td><td class="num"><b>${mat==null?'—':sgM(matMes)}</b></td></tr>
-    <tr style="background:var(--surface-2)"><td><b>COSTO DE DEGUSTAR</b>${mat==null?'<br><small style="color:var(--warn)">sin material todavía</small>':''}</td><td class="num"><b>${sgM(totSem)}</b></td><td class="num"><b>${sgM(totMes)}</b></td></tr>
+    <tr><td>Gastos de material ${usaReal?'':'<span class="av-na">(estimado)</span>'}<br><small style="color:var(--ink-soft)">${usaReal?'monto real capturado':`${sgN(dM)} días trabajados × $${SG_MAT_EPP_DIA.toFixed(2)} + ${sgN(chD.mes)} charolas × $${SG_MAT_CON_CHAR.toFixed(2)}`}</small><br><small style="color:var(--ink-soft)">monto real del periodo, si ya lo tienes:</small> ${matIn}</td><td class="num">${sgM(matSem)}</td><td class="num"><b>${sgM(matMes)}</b></td></tr>
+    <tr style="background:var(--surface-2)"><td><b>COSTO DE DEGUSTAR</b></td><td class="num"><b>${sgM(totSem)}</b></td><td class="num"><b>${sgM(totMes)}</b></td></tr>
     </tbody></table>
     <div style="font-size:12px; margin-top:6px;">📊 Equivale a <b>${pct(totMes,I.T.sellMes)}</b> del sell out de las tiendas que atienden (${pct(totSem,I.T.sellSem)} en la semana)${ch.mes>0?` · <b>${sgM(totMes/ch.mes)}</b> por charola (${sgN(ch.mes)} charolas)`:''}.</div>
+    <div style="font-size:11.5px; margin-top:6px; color:var(--ink-soft);">📦 Dotación que se les entrega: $${SG_MAT_PERS_MES.toFixed(2)} por persona al mes (${sgM(dotMes)} en el periodo para ${P.length} personas). Con lo que capturan, el consumo estimado es <b>${pct(estMes,dotMes)}</b> de la dotación. Estimado: faltan charolas sin capturar y el consumo real aún no se mide.</div>
     ${est.length?`<div class="av-who bad" style="margin-top:6px;">⚠ Sin nómina en el archivo: <b>${est.map(f=>sgEsc(f.nombre)).join(', ')}</b> → se usó el ${est[0].base} (${sgM(est[0].costo)} al mes). Es estimado.</div>`:'<div class="av-who ok" style="margin-top:6px;">✅ Todas las personas están en el archivo de nómina.</div>'}
     ${prom.length?`<div style="font-size:11.5px; color:var(--ink-soft); margin-top:4px;">Promotoría (${prom.length} personas) no se carga al costo de degustar.</div>`:''}</div>
   <div><details><summary style="cursor:pointer; font-weight:700; font-size:13px;">Nómina por persona (costo mensual)</summary><div style="overflow:auto; max-height:320px;"><table class="av-tb"><thead><tr><th>Persona</th><th>Costo mensual</th><th>Periodo</th></tr></thead><tbody>${filas.map(f=>`<tr><td>${sgEsc(f.nombre)}<br><small>${f.rol}</small></td><td class="num">${sgM(f.costo)}${f.est?' <span class="av-na" title="promedio">≈ promedio</span>':''}</td><td class="num">${sgM(f.mes)}</td></tr>`).join('')}</tbody></table></div></details>
+    <details style="margin-top:8px;"><summary style="cursor:pointer; font-weight:700; font-size:13px;">Dotación mensual de material por persona</summary><div style="overflow:auto;"><table class="av-tb"><thead><tr><th>Material</th><th>Cant. / mes</th><th>Costo unit.</th><th>Costo / mes</th><th>Promedio por día trabajado</th></tr></thead><tbody>${SG_MAT_DOT.map(([n,q,c])=>`<tr><td>${n}</td><td class="num">${sgN(q)}</td><td class="num">$${c.toFixed(2)}</td><td class="num">${sgM(q*c)}</td><td class="num">${(q/SG_MAT_DIAS_BASE).toFixed(1)} pzas</td></tr>`).join('')}<tr style="font-weight:800"><td>Total por persona</td><td></td><td></td><td class="num">${sgM(SG_MAT_PERS_MES)}</td><td class="num">$${(SG_MAT_PERS_MES/SG_MAT_DIAS_BASE).toFixed(2)} / día</td></tr></tbody></table></div><div class="av-foot">Supuestos: la dotación cubre ~${SG_MAT_DIAS_BASE} días trabajados al mes y ~${SG_MAT_CHAR_DIA} charolas por día. Equipo de protección (red, guantes, cubreboca) = $${SG_MAT_EPP_DIA.toFixed(2)} por día trabajado; consumibles (vasos, capacillos, cucharitas, papel, palillos) = $${SG_MAT_CON_CHAR.toFixed(2)} por charola.</div></details>
     <div class="av-foot">Fuente: ${SG_NOM_PERS.fuente}. Costo total = sueldo + prestaciones (aguinaldo, prima vacacional) + carga social + vales y otras prestaciones. Periodo = costo mensual ÷ días del mes × días del periodo.</div></div></div>`;
 }
 const SG_NOMINA = {vigente:'oct-2026', zonas:{
