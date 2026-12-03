@@ -1545,7 +1545,7 @@ table.sg-t.ctl th{font-size:9px;padding:4px 4px;white-space:normal;line-height:1
       <h2 class="section-title">📈 Avances KPIs · cómo la app nos ayuda a gestionar mejor al equipo</h2>
       <div class="sg-bar av-bar">
         <label>Periodo <select id="avPeriodo" onchange="avCambiarPeriodo(this.value)"><option value="0">Desde que arrancaron (todo)</option><option value="16">Últimas 16 semanas</option><option value="8">Últimas 8 semanas</option><option value="4">Últimas 4 semanas</option></select></label>
-        <button class="pri" onclick="avCargar(true)" title="Volver a bajar todo el historial de capturas">↻ Actualizar historial</button>
+        <button class="pri" onclick="tkPorFacturar()" title="Tickets capturados con datos de facturación">🧾 Por facturar</button> <button class="pri" onclick="avCargar(true)" title="Volver a bajar todo el historial de capturas">↻ Actualizar historial</button>
         <span id="avEstado" style="font-size:12px;"></span>
       </div>
       <div id="avBody"><div class="sg-empty big">Abre esta pestaña con internet para bajar el historial de capturas.</div></div>
@@ -4081,7 +4081,7 @@ const AV_GRUPOS = [['Check-in / out',['entrada_tienda','salida_tienda'],'#3a3e19
 
 function avMin(d){
   const f = d.foto, n1 = Array.isArray(f) ? f.filter(Boolean).length : (f ? 1 : 0), n2 = Array.isArray(d.fotos) ? d.fotos.length : 0;
-  return {id:d.id, tipo:d.tipo, usuario:d.usuario, persona:d.persona, fecha_registro:d.fecha_registro, tienda:d.tienda, cadena:d.cadena, geo_estado:d.geo_estado, clave:d.clave, fecha_caducidad:d.fecha_caducidad, piezas:d.piezas, seguimiento:d.seguimiento, caducado:d.caducado, piezas_caducadas:d.piezas_caducadas, total:d.total, es_prueba:d.es_prueba, lineas:(Array.isArray(d.lineas)?d.lineas.map(l=>({tipo:l.tipo, detalle:l.detalle, costo:l.costo})):undefined), foto_n:n1+n2+(d._fotos_solo_en_la_nube?1:0)};
+  return {id:d.id, tipo:d.tipo, usuario:d.usuario, persona:d.persona, fecha_registro:d.fecha_registro, tienda:d.tienda, cadena:d.cadena, geo_estado:d.geo_estado, clave:d.clave, fecha_caducidad:d.fecha_caducidad, piezas:d.piezas, seguimiento:d.seguimiento, caducado:d.caducado, piezas_caducadas:d.piezas_caducadas, total:d.total, ticket:d.ticket, facturado:d.facturado, fotoUrl:(Array.isArray(d.foto)&&typeof d.foto[0]==='string'&&/^http/.test(d.foto[0]))?d.foto[0]:'', es_prueba:d.es_prueba, lineas:(Array.isArray(d.lineas)?d.lineas.map(l=>({tipo:l.tipo, detalle:l.detalle, costo:l.costo})):undefined), foto_n:n1+n2+(d._fotos_solo_en_la_nube?1:0)};
 }
 function avPintaEstado(){
   const el = document.getElementById('avEstado'); if(!el) return; const E = AV.est;
@@ -4143,7 +4143,7 @@ function avCalcular(){
       if(c.caducado) w.cadVenc++;
       else if(c.seguimiento) w.cadSeg++;
       else { w.cad++; p.cad++; w.cadPz += parseFloat(c.piezas)||0; if(c.fecha_caducidad){ const a = (new Date(c.fecha_caducidad+'T00:00:00Z') - new Date(d+'T00:00:00Z'))/864e5; if(isFinite(a) && a>-400 && a<1000) w.ant.push(a); } }
-    } else if(c.tipo==='gasto_ticket'){ const tt = parseFloat(c.total)||0; w.gT += tt; w.gN++; p.tk++; p.tkM += tt; TK.push({u:c.usuario, n, d, tot:tt, lineas:c.lineas, cadena:c.cadena, tienda:c.tienda}); }
+    } else if(c.tipo==='gasto_ticket'){ const tt = parseFloat(c.total)||0; w.gT += tt; w.gN++; p.tk++; p.tkM += tt; TK.push({id:c.id, ticket:c.ticket, facturado:c.facturado, fotoUrl:c.fotoUrl, u:c.usuario, n, d, tot:tt, lineas:c.lineas, cadena:c.cadena, tienda:c.tienda}); }
     else if(c.tipo==='degustacion'){ p.deg++; }
   });
   const estadia = vis=>{ const x=[]; vis.forEach(o=>{ if(o.e.length && o.s.length){ const e0=Math.min(...o.e), s1=o.s.filter(t=>t>e0); if(s1.length){ const m=(Math.max(...s1)-e0)/60000; if(m>=3 && m<=720) x.push(m); } } }); return x; };
@@ -4386,6 +4386,117 @@ function renderAvances(sinRecarga){
       <div style="overflow:auto;"><table class="av-tb"><thead><tr><th>#</th><th>Persona</th><th>Calificación</th><th>Capt./sem</th><th>Ruta</th><th>Check-out</th><th>Cuota</th><th>Evolución</th><th>vs arranque</th></tr></thead><tbody>${cuadro}</tbody></table></div>
       <div class="av-foot">Promedios de las últimas 3 semanas cerradas. "vs arranque" compara el índice semanal contra las primeras 3 semanas. * = semana en curso (no se usa para comparar).</div></div>`;
   }catch(e){ console.error('renderAvances', e); box.innerHTML = '<div class="sg-empty big">No pude armar los avances: '+sgEsc(e.message)+'</div>'; }
+}
+
+
+/* ================= v186: TICKET CON FOTO + LECTURA CON IA + DATOS PARA FACTURAR ================= */
+/* Pega aquí la liga de tu función en la nube (ver README_ticket_ocr.md). Mientras esté vacía, la foto se guarda y el ticket se captura a mano como siempre. */
+const TICKET_OCR_URL = '';
+const TICKET_FOTO_OBLIGATORIA = false;
+window._ticketFoto = null; window._ticketMeta = null;
+const TK_META_VACIA = ()=>({comercio:'', rfc:'', folio:'', fecha_ticket:'', total_ticket:'', url_factura:'', codigo_factura:'', ocr:false});
+const _tkNorm = s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+function tkClasificar(desc){
+  const d = _tkNorm(desc);
+  const mat = [[/vaso/,'Vasitos'],[/capacill|cápsula|capsula/,'Capacillos'],[/cuchar/,'Cucharas'],[/guante/,'Guantes'],[/cubreboca/,'Cubrebocas'],[/palillo|plato|servilleta|charola|bolsa|gel |toalla|mantel|tapete/,'Otro']];
+  for(const [re,n] of mat) if(re.test(d)) return {tipo:'material', detalle:n};
+  if(/delico|hummus|humus|jocoque|chimichurri|pesto|mousse|dip /.test(d)){
+    let best = null, bs = 0; const toks = d.split(/[^a-z0-9]+/).filter(t=>t.length>3);
+    (APP_DATA.catalogo_productos||[]).forEach(p=>{ const n = _tkNorm(p.nombre); const s = toks.filter(t=>n.includes(t)).length; if(s>bs){ bs=s; best=p; } });
+    return {tipo:'producto', clave:(best&&bs>=1)?best.clave:''};
+  }
+  const ins = [[/galleta|cracker|salmas|pretzel|papas|botana/,'Galletas'],[/pan |panes|baguet|bolillo|telera|focaccia|pita|crouton/,'Pan'],[/totopo|tostad|tortilla/,'Totopos'],[/palito|baston/,'Palitos'],[/zanahoria|apio|pepino|jicama|verdura|brocoli|pimiento|lechuga/,'Verdura'],[/fruta|manzana|uva|fresa|pera|platano|naranja|mandarina/,'Fruta']];
+  for(const [re,n] of ins) if(re.test(d+' ')) return {tipo:'insumo', detalle:n};
+  return {tipo:'insumo', detalle:'Otros'};
+}
+function tkMetaHtml(){
+  const m = window._ticketMeta || TK_META_VACIA();
+  const inp = (k,l,ph,w)=>`<label style="flex:1 1 ${w||150}px; font-size:11px; color:var(--ink-soft); font-weight:600;">${l}<input type="text" value="${sgEsc(m[k]||'')}" placeholder="${ph||''}" oninput="tkMetaSet('${k}',this.value)" style="width:100%; font-size:13px;"></label>`;
+  return `<div style="border:1px solid var(--line); border-radius:10px; padding:10px; background:#fff; margin-top:10px;">
+    <div style="font-weight:700; font-size:13px; margin-bottom:6px;">🧾 Datos del ticket (para facturar) ${m.ocr?'<span style="font-size:11px; background:#eaf5ee; color:#1f6b40; padding:2px 7px; border-radius:8px;">leído con IA · revisa</span>':''}</div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">${inp('comercio','Comercio','Walmart, Costco…')}${inp('folio','Folio / No. de ticket','',130)}${inp('fecha_ticket','Fecha del ticket','AAAA-MM-DD',120)}${inp('total_ticket','Total del ticket $','',110)}</div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:6px;">${inp('rfc','RFC del comercio','',140)}${inp('codigo_factura','Código / folio de facturación','',170)}${inp('url_factura','Liga de facturación','https://…',220)}</div>
+    <div id="tkAviso" style="font-size:12px; margin-top:6px;"></div></div>`;
+}
+function tkMetaSet(k,v){ window._ticketMeta = window._ticketMeta || TK_META_VACIA(); window._ticketMeta[k] = v; tkAvisoTotal(); }
+function tkAvisoTotal(){
+  const el = document.getElementById('tkAviso'); if(!el) return;
+  const m = window._ticketMeta, suma = ticketLineas.reduce((s,l)=>s+(parseFloat(l.costo)||0),0), t = parseFloat(m&&m.total_ticket);
+  if(t>0 && Math.abs(t-suma)>1) el.innerHTML = `<span style="color:#8a2a1e;">⚠ Las líneas suman <b>$${suma.toFixed(2)}</b> y el ticket dice <b>$${t.toFixed(2)}</b>. Revisa que no falte o sobre una línea.</span>`;
+  else if(t>0) el.innerHTML = `<span style="color:#1f6b40;">✓ Las líneas coinciden con el total del ticket.</span>`;
+  else el.innerHTML = '';
+}
+const _origActTotal = actualizarTotalTicket;
+actualizarTotalTicket = function(){ _origActTotal(); try{ tkAvisoTotal(); }catch(e){} };
+function ticketBoxHtml(){
+  return `<div id="tkOcrBox" style="border:2px dashed var(--brand,#3a3e19); border-radius:12px; padding:10px; margin-top:12px; background:#fbfaf0;">
+    <input type="file" id="tkFoto" accept="image/*" capture="environment" style="display:none" onchange="ticketFotoElegida(this)">
+    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+      <button type="button" class="btn btn-brand" onclick="document.getElementById('tkFoto').click()">📸 Foto del ticket</button>
+      <div id="tkOcrEstado" style="font-size:12.5px; flex:1 1 180px;">${TICKET_OCR_URL?'Toma la foto y la app llena los datos; tú solo revisas y confirmas.':'Toma la foto del ticket; por ahora los datos se capturan a mano.'}</div>
+      <img id="tkThumb" class="thumb ${window._ticketFoto?'':'hidden'}" ${window._ticketFoto?`src="${window._ticketFoto}"`:''} style="max-height:70px; border-radius:8px;">
+    </div></div><div id="tkMetaWrap">${tkMetaHtml()}</div>`;
+}
+async function ticketFotoElegida(inp){
+  const f = inp.files && inp.files[0]; if(!f) return;
+  const est = document.getElementById('tkOcrEstado'), th = document.getElementById('tkThumb');
+  window._fotosPendientes.add('ticket_ocr');
+  const seguro = setTimeout(()=>window._fotosPendientes.delete('ticket_ocr'), 60000);
+  try{
+    if(est) est.innerHTML = '⏳ Procesando la foto…';
+    const url = await encolarFoto(()=>comprimirArchivo(f, 1600, 0.82));
+    window._ticketFoto = url; if(th){ th.src = url; th.classList.remove('hidden'); }
+    if(!TICKET_OCR_URL){ if(est) est.innerHTML = '✓ Foto guardada. Captura los datos a mano (la lectura automática aún no está activada).'; return; }
+    if(est) est.innerHTML = '🤖 Leyendo el ticket… tarda unos segundos';
+    const ctrl = new AbortController(); const to = setTimeout(()=>ctrl.abort(), 45000);
+    let token = ''; try{ token = await auth.currentUser.getIdToken(); }catch(e){}
+    const r = await fetch(TICKET_OCR_URL, {method:'POST', signal:ctrl.signal, headers:{'Content-Type':'application/json','Authorization':'Bearer '+token}, body:JSON.stringify({image:url.split(',')[1], mime:'image/jpeg'})});
+    clearTimeout(to);
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const d = await r.json(); if(!d || d.error) throw new Error((d&&d.error)||'sin datos');
+    ticketAplicarLectura(d);
+  }catch(e){
+    if(est) est.innerHTML = '⚠ No pude leer el ticket ('+sgEsc((e&&e.message)||'error')+'). La foto sí quedó; captura los datos a mano.';
+  }finally{ clearTimeout(seguro); window._fotosPendientes.delete('ticket_ocr'); try{ inp.value=''; }catch(e){} }
+}
+function ticketAplicarLectura(d){
+  const num = v=>{ const x = parseFloat(String(v==null?'':v).replace(/[^0-9.\-]/g,'')); return isFinite(x)?x:''; };
+  window._ticketMeta = {comercio:d.comercio||'', rfc:d.rfc||'', folio:d.folio||'', fecha_ticket:d.fecha||'', total_ticket:num(d.total)===''?'':String(num(d.total)), url_factura:d.url_factura||'', codigo_factura:d.codigo_factura||'', ocr:true};
+  const ls = (d.lineas||[]).filter(l=>l && num(l.importe)!=='' && num(l.importe)>0);
+  if(ls.length){
+    ticketLineas = ls.map(l=>{ const c = tkClasificar(l.descripcion); return Object.assign({id:uid(), tipo:'insumo', clave:'', piezas:(c.tipo==='producto'?String(Math.round(num(l.cantidad)||1)):''), origen:'Comprado en tienda', costo:String(num(l.importe)), detalle:'', _ocr:l.descripcion||''}, c); });
+    const t = num(d.total), suma = ticketLineas.reduce((s,l)=>s+(parseFloat(l.costo)||0),0);
+    if(t!=='' && t-suma>1) ticketLineas.push({id:uid(), tipo:'insumo', clave:'', piezas:'', origen:'Comprado en tienda', costo:(t-suma).toFixed(2), detalle:'Otros', _ocr:'(diferencia contra el total del ticket)'});
+    renderTicketLineas(); actualizarTotalTicket();
+  }
+  const w = document.getElementById('tkMetaWrap'); if(w) w.innerHTML = tkMetaHtml();
+  tkAvisoTotal();
+  const est = document.getElementById('tkOcrEstado');
+  if(est) est.innerHTML = `✅ Ticket leído${d.comercio?' de <b>'+sgEsc(d.comercio)+'</b>':''}: ${ls.length} línea(s). <b>Revisa</b> producto/insumo de cada línea y el costo, y toca Guardar.`;
+}
+/* ---------- tickets por facturar (solo KNAC01, dentro de Avances KPIs) ---------- */
+function tkPorFacturar(){
+  const C = AV.C; if(!C){ toast('Abre primero Avances KPIs.'); return; }
+  const all = C.TK.filter(t=>t.id).sort((a,b)=>b.d.localeCompare(a.d));
+  const pend = all.filter(t=>!t.facturado), sin = pend.filter(t=>!(t.ticket&&(t.ticket.folio||t.ticket.url_factura||t.ticket.codigo_factura)));
+  const fila = t=>{ const k = t.ticket||{}; return `<tr><td><input type="checkbox" ${t.facturado?'checked':''} onchange="tkMarcarFacturado('${t.id}',this.checked)"></td><td>${sgFmtCorta(t.d)}</td><td>${sgEsc(nombreCorto((APP_DATA.equipo.find(u=>u.usuario===t.u)||{}).nombre||t.u))}</td><td>${sgEsc(t.cadena||'')}<br><small>${sgEsc(t.tienda||'')}</small></td><td>${sgEsc(k.comercio||'')}</td><td>${sgEsc(k.folio||'—')}</td><td><b>${sgM(t.tot)}</b></td><td>${k.url_factura?`<a href="${sgEsc(k.url_factura)}" target="_blank" rel="noopener">Abrir portal</a>`:''}${k.codigo_factura?`<br><small>Código: ${sgEsc(k.codigo_factura)}</small>`:''}${(!k.url_factura&&!k.codigo_factura)?'<span class="av-na">sin datos</span>':''}</td><td>${t.fotoUrl?`<a href="${sgEsc(t.fotoUrl)}" target="_blank" rel="noopener">📷 Ver</a>`:'—'}</td></tr>`; };
+  const body = document.getElementById('modalBody');
+  body.classList.add('modal-wide');
+  body.innerHTML = `<button class="close-x" onclick="closeModal()">✕</button><h3>🧾 Tickets por facturar</h3>
+    <p class="d">${pend.length} pendientes · ${sgM(pend.reduce((a,t)=>a+t.tot,0))} · ${sin.length} sin folio ni liga de facturación (capturados a mano o sin foto). Marca la casilla cuando ya esté facturado.</p>
+    <div style="margin:6px 0;"><button class="btn btn-ghost" onclick="tkCsvFacturar()">⬇ Descargar CSV de pendientes</button></div>
+    <div style="overflow:auto; max-height:60vh;"><table class="av-tb"><thead><tr><th>Facturado</th><th>Fecha</th><th>Persona</th><th>Cadena / tienda</th><th>Comercio</th><th>Folio</th><th>Total</th><th>Facturación</th><th>Foto</th></tr></thead><tbody>${pend.concat(all.filter(t=>t.facturado)).map(fila).join('')||'<tr><td colspan="9" class="av-na">Sin tickets</td></tr>'}</tbody></table></div>`;
+  document.getElementById('modalBg').classList.add('open');
+}
+function tkMarcarFacturado(id, v){
+  const t = AV.C.TK.find(x=>x.id===id); if(t) t.facturado = v;
+  try{ db.collection('capturas_medi').doc(String(id)).set({facturado:!!v, facturado_iso: v?new Date().toISOString():null, facturado_por: currentUser.usuario}, {merge:true}).then(()=>toast(v?'Marcado como facturado ✓':'Desmarcado')).catch(e=>toast('⚠️ No se pudo guardar: '+((e&&e.code)||e),5000)); }catch(e){ toast('⚠️ Sin conexión a la nube'); }
+}
+function tkCsvFacturar(){
+  const q = s=>'"'+String(s==null?'':s).replace(/"/g,'""')+'"';
+  const rows = [['Fecha','Persona','Cadena','Tienda','Comercio','RFC','Folio','Fecha ticket','Total','Codigo facturacion','Liga facturacion','Foto']].concat(AV.C.TK.filter(t=>t.id&&!t.facturado).map(t=>{ const k=t.ticket||{}; return [t.d,t.u,t.cadena,t.tienda,k.comercio,k.rfc,k.folio,k.fecha_ticket,t.tot,k.codigo_factura,k.url_factura,t.fotoUrl]; }));
+  const blob = new Blob(['﻿'+rows.map(r=>r.map(q).join(',')).join('\n')], {type:'text/csv;charset=utf-8;'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'tickets_por_facturar_'+todayISO()+'.csv'; a.click();
 }
 
 
@@ -7516,6 +7627,7 @@ const MATERIALES = ['Vasitos','Capacillos','Cucharas','Guantes','Cubrebocas','Ot
 const INSUMOS = ['Galletas','Pan','Totopos','Palitos','Verdura','Fruta','Otros'];
 function openGastoTicket(){
   ticketLineas = [{id:uid(), tipo:'producto', clave:'', piezas:'', origen:'Comprado en tienda', costo:'', detalle:''}];
+  window._ticketFoto = null; window._ticketMeta = null;
   window._fotosMulti = window._fotosMulti || {};
   renderGastoTicketModal();
 }
@@ -7535,6 +7647,7 @@ function renderGastoTicketModal(){
         </select>
       </div>
     </div>
+    ${ticketBoxHtml()}
     <div id="ticketLineasWrap" style="margin-top:14px;"></div>
     <button type="button" class="btn btn-ghost" style="margin-top:8px;" onclick="agregarLineaTicket()">+ Agregar línea</button>
     <div style="text-align:right; font-weight:700; margin-top:10px; font-size:14px;">Total del ticket: $${total.toFixed(2)}</div>
@@ -7674,18 +7787,22 @@ function submitGastoTicket(){
     const cadena = checkin ? checkin.cadena : (tiendaSel && tiendaSel.selectedOptions[0]?.dataset.cadena || '');
     const lineasValidas = ticketLineas.filter(l=> l.costo!=='' && ((l.tipo==='producto' && l.clave) || (l.tipo!=='producto' && l.detalle)));
     if(!lineasValidas.length){ toast('Agrega al menos una línea completa (producto/insumo/material + costo)'); return; }
-    const fotos = [];
+    const fotos = window._ticketFoto ? [window._ticketFoto] : [];
+    if(TICKET_FOTO_OBLIGATORIA && !fotos.length){ toast('Toma la foto del ticket'); return; }
+    const tm = window._ticketMeta || null; const totalT = tm && parseFloat(tm.total_ticket);
     const total = lineasValidas.reduce((s,l)=> s + (parseFloat(l.costo)||0), 0);
     const resumenLineas = lineasValidas.map(l=>{
       const nombreLinea = l.tipo==='producto' ? nombreProducto(l.clave) : l.detalle;
       return `• ${nombreLinea} — $${(parseFloat(l.costo)||0).toFixed(2)}`;
     }).join('\n');
-    const confirmMsg = `¿Confirmas guardar este ticket?\n\n${resumenLineas}\n\nTotal: $${total.toFixed(2)}`;
+    const dif = (totalT>0 && Math.abs(totalT-total)>1) ? `\n\n⚠ El ticket dice $${totalT.toFixed(2)} y tus líneas suman $${total.toFixed(2)}.` : '';
+    const confirmMsg = `¿Confirmas guardar este ticket?\n\n${resumenLineas}\n\nTotal: $${total.toFixed(2)}${dif}`;
     confirmarPersonalizado(confirmMsg, () => {
       try{
         const rec = {
           id: uid(), tipo:'gasto_ticket', usuario: currentUser.usuario, persona: currentUser.nombre,
           fecha_registro: new Date().toISOString(), tienda, cadena, foto: fotos, total: total.toFixed(2),
+          ticket: tm ? {comercio:tm.comercio||'', rfc:tm.rfc||'', folio:tm.folio||'', fecha_ticket:tm.fecha_ticket||'', total_ticket:tm.total_ticket||'', url_factura:tm.url_factura||'', codigo_factura:tm.codigo_factura||'', ocr:!!tm.ocr} : undefined, facturado:false,
           lineas: lineasValidas.map(l=> l.tipo==='producto'
             ? {tipo:'Producto Delico', detalle: nombreProducto(l.clave), piezas:l.piezas, origen:l.origen, costo:l.costo}
             : {tipo: l.tipo==='insumo'?'Insumo':'Material', detalle:l.detalle, costo:l.costo})
@@ -7693,6 +7810,7 @@ function submitGastoTicket(){
         const arr = getCapturas();
         arr.push(rec);
         saveCapturas(arr);
+        window._ticketFoto = null; window._ticketMeta = null;
         closeModal();
         toast('Ticket guardado ✓');
         renderMisCapturas();
@@ -16139,6 +16257,14 @@ function sgSinServicio(M, c, reg){
 const SG_NOMINA = {vigente:'oct-2026', zonas:{
   'Centro':    {mensual:250628.28, personas:14, estimadas:3},
   'Foráneas':  {mensual:159875.66, personas:9,  estimadas:1} }};
+function sgGastoNota(){
+  const g = window._sgGastoDiag; if(!g) return '';
+  const cs = Object.entries(g.cads).sort((a,b)=>b[1]-a[1]).map(([k,v])=>k+' '+sgM(v)).join(', ');
+  const col = g.n===0 ? '#8a2a1e' : ((g.fuP||g.fuC) ? '#8a5a00' : '#1f6b40');
+  const txt = g.n===0 ? '⚠ No hay ningún ticket de gasto capturado en lo que va del mes.' : `🧾 Tickets del mes: <b>${g.n}</b> por <b>${sgM(g.m)}</b> · contados en esta tarjeta: <b>${g.cont}</b> (${sgM(g.mCont)})`
+    + (g.fuP ? ` · fuera de este grupo de personas: ${g.fuP} (${sgM(g.mFuP)})` : '') + (g.fuC ? ` · de cadenas que no son de las 4 de ODV: ${g.fuC} (${cs})` : '') + '.';
+  return `<div style="font-size:11.5px; margin:6px 0 2px; color:${col};">${txt}</div>`;
+}
 function sgInvCalc(M, reg, modo, rol){
   // VENTA = real de TODAS las tiendas de las rutas (visitadas o no: el servicio influye en la venta).
   // NÓMINA = sueldo promedio de la zona por persona-día, cargado solo a lo que cada persona realmente visitó (por visitas con evidencia); sin visitas, por tiendas asignadas.
@@ -16157,8 +16283,15 @@ function sgInvCalc(M, reg, modo, rol){
     const rs = rep(pesos(M.f0,M.t0)), rm = rep(pesos(fMes,M.t0)), dia = perDia(p);
     SG_CAD.forEach(c=>{ nom.sem[c]+=dia*7*rs(c); nom.mes[c]+=dia*diasVent*rm(c); });
   });
+  /* v187: el gasto se cuenta por cadena normalizada (mayúsculas, o por el nombre de la tienda si el ticket no trae cadena) y se reporta cuánto quedó fuera y por qué */
+  const tCad = (()=>{ const m=new Map(); M.st.forEach(o=>{ if(o && o.tienda && !m.has(o.tienda)) m.set(o.tienda,o.cadena); }); return m; })();
+  const cadDe = x=>{ const c=String(x.cadena||'').toUpperCase().trim(); if(SG_CAD.includes(c)) return c; return tCad.get(x.tienda)||c; };
+  const tkAll = M.caps.filter(x=>x.tipo==='gasto_ticket' && enP(x,fMes,M.t0));
   const caps = M.caps.filter(x=>us.has(x.usuario));
-  const gasto = (f,t,cad)=>caps.filter(x=>x.tipo==='gasto_ticket' && x.cadena===cad && enP(x,f,t)).reduce((a,x)=>a+(parseFloat(x.total)||0),0);
+  const gasto = (f,t,cad)=>caps.filter(x=>x.tipo==='gasto_ticket' && cadDe(x)===cad && enP(x,f,t)).reduce((a,x)=>a+(parseFloat(x.total)||0),0);
+  const diag = {n:tkAll.length, m:tkAll.reduce((a,x)=>a+(parseFloat(x.total)||0),0), cont:0, mCont:0, fuP:0, mFuP:0, fuC:0, mFuC:0, cads:{}};
+  tkAll.forEach(x=>{ const v=parseFloat(x.total)||0; if(!us.has(x.usuario)){ diag.fuP++; diag.mFuP+=v; } else if(!SG_CAD.includes(cadDe(x))){ diag.fuC++; diag.mFuC+=v; const k=cadDe(x)||'(sin cadena)'; diag.cads[k]=(diag.cads[k]||0)+v; } else { diag.cont++; diag.mCont+=v; } });
+  window._sgGastoDiag = diag;
   const filas = SG_CAD.map(c=>{
     const st = [...stSet].map(k=>M.st.get(k)).filter(o=>o && o.cadena===c);
     const sum = (fld,fn)=>st.reduce((a,o)=>a+o[fld]*fn(o),0);
@@ -16220,7 +16353,7 @@ function sgSlideResumen(M, CAD){
   const stack = `<div class="sg-stack">${porCad.map(x=>`<i style="width:${sgPct(x.a.cuota,A.cuota)}%;background:${COL[x.c]}" title="${SG_NOM[x.c]} ${sgP(sgPct(x.a.cuota,A.cuota),1)}">${sgPct(x.a.cuota,A.cuota)>=7?SG_NOM[x.c]+' '+sgP(sgPct(x.a.cuota,A.cuota)):''}</i>`).join('')}</div>`;
   // inversión por día
   const I = sgInvCalc(M,'','so');
-  const inv = `<div class="sg-inv lg"><div><span>NÓMINA / SELL OUT</span><b>${sgP(sgPct(I.T.nSem,I.T.sellSem),1)}</b><em>semana · mes S${M.weeks[0]}–S${M.sem}: <b style="font-size:inherit!important">${sgP(sgPct(I.T.nMes,I.T.sellMes),1)}</b></em></div><div><span>GASTO DE DEGUSTACIÓN / SELL OUT</span><b>${sgP(sgPct(I.T.gS,I.T.sellSem),1)}</b><em>semana · mes: <b style="font-size:inherit!important">${sgP(sgPct(I.T.gM,I.T.sellMes),1)}</b></em></div><div><span>INVERSIÓN / SELL OUT</span><b>${sgP(sgPct(I.T.iSem,I.T.sellSem),1)}</b><em>semana · mes: <b style="font-size:inherit!important">${sgP(sgPct(I.T.iMes,I.T.sellMes),1)}</b> · $${I.T.iSem>0?sgN(I.T.sellSem/I.T.iSem,2):'—'} de sell out por cada $1</em></div><div class="si"><span>ESCENARIO SELL IN (a costo facturado)</span><b>${sgP(sgPct(I.T.iSem,I.T.sellSemSI),1)}</b><em>semana · mes: <b style="font-size:inherit!important">${sgP(sgPct(I.T.iMes,I.T.sellMesSI),1)}</b> · rentabilidad mes ${sgP(I.T.rentMes,0)}</em></div></div>`;
+  const inv = `<div class="sg-inv lg"><div><span>NÓMINA / SELL OUT</span><b>${sgP(sgPct(I.T.nSem,I.T.sellSem),1)}</b><em>semana · mes S${M.weeks[0]}–S${M.sem}: <b style="font-size:inherit!important">${sgP(sgPct(I.T.nMes,I.T.sellMes),1)}</b></em></div><div><span>GASTO DE DEGUSTACIÓN / SELL OUT</span><b>${sgP(sgPct(I.T.gS,I.T.sellSem),1)}</b><em>semana · mes: <b style="font-size:inherit!important">${sgP(sgPct(I.T.gM,I.T.sellMes),1)}</b></em></div><div><span>INVERSIÓN / SELL OUT</span><b>${sgP(sgPct(I.T.iSem,I.T.sellSem),1)}</b><em>semana · mes: <b style="font-size:inherit!important">${sgP(sgPct(I.T.iMes,I.T.sellMes),1)}</b> · $${I.T.iSem>0?sgN(I.T.sellSem/I.T.iSem,2):'—'} de sell out por cada $1</em></div><div class="si"><span>ESCENARIO SELL IN (a costo facturado)</span><b>${sgP(sgPct(I.T.iSem,I.T.sellSemSI),1)}</b><em>semana · mes: <b style="font-size:inherit!important">${sgP(sgPct(I.T.iMes,I.T.sellMesSI),1)}</b> · rentabilidad mes ${sgP(I.T.rentMes,0)}</em></div></div>${sgGastoNota()}`;
   const tiendasVac = new Set(); vacs.forEach(p=>p.keys.forEach(k=>tiendasVac.add(k)));
   const notaMix = `<b>Distribución vs mix:</b> distribución = % de combinaciones objetivo (tienda-código) con venta · mix con inventario = % con piezas hoy en tienda (menor = quiebres, surtir; mayor = producto parado). Objetivo ${SG_OBJ_DIST}%.`;
   const nota = `<b>${act.length} personas activas</b>${vacs.length?` y <b>${vacs.length} vacante(s)</b> (${tiendasVac.size} tiendas sin persona)`:''} · <b>${[...M.st.values()].filter(o=>o.cuota>0).length} tiendas</b> con cuota · las tiendas compartidas (promotoría + degustación) cuentan una sola vez en los totales.`;
