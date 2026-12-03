@@ -16314,6 +16314,45 @@ function sgSinServicio(M, c, reg){
 }
 
 /* ---------- inversión (modelo compartido: resumen e inversión) ---------- */
+const SG_NOM_PERS = {fuente:'Salarios y carga social – Comercial 2026 (cálculo al 29-oct-2026)', demo:16822.75, prom:18832.97, p:{"DCDM10":{"p":"EMBAJADORA DE MARCA","s":10050,"c":17368.59,"n":"ZAMUDIO PIEDRA MA. IMELDA"},"DCDM06":{"p":"EMBAJADORA DE MARCA","s":10050,"c":17368.59,"n":"MORA SANCHEZ ENGRACIA"},"DGDL04":{"p":"EMBAJADORA DE MARCA","s":10050,"c":17368.59,"n":"ESQUIVEL OROZCO IRENE"},"DCDM07":{"p":"EMBAJADORA DE MARCA","s":10050,"c":17368.59,"n":"RAMIREZ DOMINGUEZ YASMIN"},"DGDL02":{"p":"EMBAJADORA DE MARCA","s":10050,"c":17368.59,"n":"CERVANTES PADILLA SILVIA ALICIA"},"DGDL03":{"p":"EMBAJADORA DE MARCA","s":10050,"c":17368.59,"n":"CORTES HERNANDEZ JULIA ISABEL"},"DCDM11":{"p":"EMBAJADORA DE MARCA","s":10050,"c":17351.45,"n":"BARRIOS CARBAJAL CARMEN SANDRA"},"HLEO01":{"p":"EMBAJADORA DE MARCA","s":10050,"c":17351.45,"n":"MENDOZA LUNA MARIA MAGDALENA"},"DCDM05":{"p":"EMBAJADORA DE MARCA","s":10050,"c":17334.32,"n":"HERNANDEZ GUTIERREZ YOLANDA"},"DGDL07":{"p":"EMBAJADORA DE MARCA","s":10050,"c":17334.32,"n":"PADILLA PLASCENCIA BRENDA ADRIANA"},"DCDM08":{"p":"EMBAJADORA DE MARCA","s":10050,"c":17334.32,"n":"RODRIGUEZ DIAZ MARIA ELENA"},"DCDM02":{"p":"EMBAJADORA DE MARCA","s":10050,"c":17264.2,"n":"DOTOR CABRERA YAZMIN"},"DCDM04":{"p":"EMBAJADORA DE MARCA","s":10050,"c":17264.2,"n":"GONZALEZ BRITO ROCIO"},"DCDM01":{"p":"EMBAJADORA DE MARCA","s":10050,"c":17264.2,"n":"CASTILLO HERNANDEZ BELEM"},"DGDL05":{"p":"EMBAJADORA DE MARCA","s":10050,"c":17264.2,"n":"GUZMAN GOMEZ CINTHIA NAITZE"},"DGDL01":{"p":"EMBAJADORA DE MARCA","s":10050,"c":18121.34,"n":"CASTILLO MORALES ALICIA"},"DCDM03":{"p":"EMBAJADORA DE MARCA","s":10050,"c":14602.6,"n":"ESTEBAN GARCIA YULISSA JAQUELIN"},"HCDM01":{"p":"EMBAJADORA DE MARCA","s":10050,"c":14585.65,"n":"CANIZAL ORTEGA SANTA SONIA"},"DGDL06":{"p":"EMBAJADORA DE MARCA","s":10050,"c":14585.65,"n":"LOPEZ SOTO NADIA"},"DCDM12":{"p":"EMBAJADORA DE MARCA","s":10050,"c":14585.65,"n":"PEREZ CAUDILLO BLANCA XOCHITL"},"PCDM101":{"p":"PROMOTOR DE VENTAS","s":10050,"c":18532.97,"n":"GARCIA GARCIA MARIA DE JESUS"},"PCDM102":{"p":"PROMOTOR DE VENTAS","s":10050,"c":19132.97,"n":"SALAZAR MARIN GILBERTO"}}};
+/* v190: costo mensual real por persona (sueldo + prestaciones + carga social + vales). Quien no está en el archivo usa el promedio de su puesto. */
+function sgCostoPers(u){ let r = SG_NOM_PERS.p[u.usuario];
+  if(!r){ const tk = s=>new Set(String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().split(/[^A-Z]+/).filter(x=>x.length>2&&x!=='COMODIN')); const a = tk(u.nombre); let best=null, bs=1; Object.values(SG_NOM_PERS.p).forEach(o=>{ const sc=[...tk(o.n)].filter(x=>a.has(x)).length; if(sc>bs){ bs=sc; best=o; } }); r = best; }
+  if(r) return {costo:r.c, sueldo:r.s, puesto:r.p, est:false}; const demo = sgEsDemo(u); return {costo:demo?SG_NOM_PERS.demo:SG_NOM_PERS.prom, sueldo:null, puesto:demo?'EMBAJADORA DE MARCA':'PROMOTOR DE VENTAS', est:true, base:demo?'promedio de embajadoras de marca':'promedio de promotores'}; }
+const SG_MAT_KEY = 'delico_odv_sg_material_v1';
+function sgMaterialGet(){ try{ const v = parseFloat(localStorage.getItem(SG_MAT_KEY)); return isFinite(v)&&v>=0 ? v : null; }catch(e){ return null; } }
+function sgMaterialSet(v){ try{ const x = parseFloat(String(v).replace(/[$,\s]/g,'')); if(isFinite(x)&&x>=0) localStorage.setItem(SG_MAT_KEY,String(x)); else localStorage.removeItem(SG_MAT_KEY); }catch(e){} try{ renderSeguimiento(); }catch(e){} }
+function sgCostoDegustarHtml(M){
+  const [fMes] = sgFechasSemana(M.weeks[0]);
+  const diasMes = new Date(+M.t0.slice(0,4), +M.t0.slice(5,7), 0).getDate(), diasVent = M.done.length*7, nSemP = Math.max(1, M.done.length);
+  const P = sgInvPers(M,'','Degustación'); if(!P.length) return '';
+  const us = new Set(P.map(p=>p.u.usuario));
+  const enP = (x,f,t)=>{ const d=fechaLocal(x.fecha_registro); return d>=f&&d<=t; };
+  const filas = P.map(p=>{ const c = sgCostoPers(p.u); return {nombre:nombreCorto(p.u.nombre), rol:p.u.rol, ...c, mes:c.costo/diasMes*diasVent, sem:c.costo/diasMes*7}; }).sort((a,b)=>b.costo-a.costo);
+  const nomMes = filas.reduce((a,f)=>a+f.mes,0), nomSem = filas.reduce((a,f)=>a+f.sem,0), nomMens = filas.reduce((a,f)=>a+f.costo,0);
+  const tk = M.caps.filter(x=>x.tipo==='gasto_ticket' && us.has(x.usuario));
+  const gMes = tk.filter(x=>enP(x,fMes,M.t0)).reduce((a,x)=>a+(parseFloat(x.total)||0),0), gSem = tk.filter(x=>enP(x,M.f0,M.t0)).reduce((a,x)=>a+(parseFloat(x.total)||0),0);
+  const mat = sgMaterialGet(), matMes = mat||0, matSem = matMes/nSemP;
+  const totMes = nomMes+gMes+matMes, totSem = nomSem+gSem+matSem;
+  const I = sgInvCalc(M,'','so','Degustación'), ch = sgCharolas(M);
+  const est = filas.filter(f=>f.est);
+  const prom = sgInvPers(M,'','Promotoría');
+  const pct = (a,b)=> b>0 ? (Math.round(a/b*1000)/10).toLocaleString('es-MX')+'%' : '—';
+  const row = (n,s,m,sub)=>`<tr><td>${n}${sub?`<br><small style="color:var(--ink-soft)">${sub}</small>`:''}</td><td class="num">${s==null?'—':sgM(s)}</td><td class="num"><b>${m==null?'—':sgM(m)}</b></td></tr>`;
+  const matIn = `<input type="text" inputmode="decimal" value="${mat==null?'':Math.round(mat)}" placeholder="monto del periodo $" onchange="sgMaterialSet(this.value)" style="width:130px; font-size:12px; padding:2px 6px;">`;
+  return `<div class="sg-sec" style="margin-top:14px;">🥄 Lo que cuesta degustar <small>(solo degustación + híbrido · periodo S${M.weeks[0]}–S${M.sem} = ${diasVent} días · semana S${M.sem})</small></div>
+  <div class="sg-two2"><div><table class="av-tb" style="width:100%"><thead><tr><th>Rubro</th><th>Semana</th><th>Periodo</th></tr></thead><tbody>
+    ${row(`Nómina de ${filas.length} personas`, nomSem, nomMes, `sueldo + prestaciones + carga social + vales · ${sgM(nomMens)} al mes`)}
+    ${row('Gastos de degustación (tickets)', gSem, gMes, 'insumos y producto que compran con ticket')}
+    <tr><td>Gastos de material<br><small style="color:var(--ink-soft)">vasitos, servilletas, no consumibles · pendiente de recibir</small><br>${matIn}</td><td class="num">${mat==null?'—':sgM(matSem)}</td><td class="num"><b>${mat==null?'—':sgM(matMes)}</b></td></tr>
+    <tr style="background:var(--surface-2)"><td><b>COSTO DE DEGUSTAR</b>${mat==null?'<br><small style="color:var(--warn)">sin material todavía</small>':''}</td><td class="num"><b>${sgM(totSem)}</b></td><td class="num"><b>${sgM(totMes)}</b></td></tr>
+    </tbody></table>
+    <div style="font-size:12px; margin-top:6px;">📊 Equivale a <b>${pct(totMes,I.T.sellMes)}</b> del sell out de las tiendas que atienden (${pct(totSem,I.T.sellSem)} en la semana)${ch.mes>0?` · <b>${sgM(totMes/ch.mes)}</b> por charola (${sgN(ch.mes)} charolas)`:''}.</div>
+    ${est.length?`<div class="av-who bad" style="margin-top:6px;">⚠ Sin nómina en el archivo: <b>${est.map(f=>sgEsc(f.nombre)).join(', ')}</b> → se usó el ${est[0].base} (${sgM(est[0].costo)} al mes). Es estimado.</div>`:'<div class="av-who ok" style="margin-top:6px;">✅ Todas las personas están en el archivo de nómina.</div>'}
+    ${prom.length?`<div style="font-size:11.5px; color:var(--ink-soft); margin-top:4px;">Promotoría (${prom.length} personas) no se carga al costo de degustar.</div>`:''}</div>
+  <div><details><summary style="cursor:pointer; font-weight:700; font-size:13px;">Nómina por persona (costo mensual)</summary><div style="overflow:auto; max-height:320px;"><table class="av-tb"><thead><tr><th>Persona</th><th>Costo mensual</th><th>Periodo</th></tr></thead><tbody>${filas.map(f=>`<tr><td>${sgEsc(f.nombre)}<br><small>${f.rol}</small></td><td class="num">${sgM(f.costo)}${f.est?' <span class="av-na" title="promedio">≈ promedio</span>':''}</td><td class="num">${sgM(f.mes)}</td></tr>`).join('')}</tbody></table></div></details>
+    <div class="av-foot">Fuente: ${SG_NOM_PERS.fuente}. Costo total = sueldo + prestaciones (aguinaldo, prima vacacional) + carga social + vales y otras prestaciones. Periodo = costo mensual ÷ días del mes × días del periodo.</div></div></div>`;
+}
 const SG_NOMINA = {vigente:'oct-2026', zonas:{
   'Centro':    {mensual:250628.28, personas:14, estimadas:3},
   'Foráneas':  {mensual:159875.66, personas:9,  estimadas:1} }};
@@ -16331,7 +16370,7 @@ function sgInvCalc(M, reg, modo, rol){
   const [fMes] = sgFechasSemana(M.weeks[0]);
   const diasMes = new Date(+M.t0.slice(0,4), +M.t0.slice(5,7), 0).getDate(), diasVent = M.done.length*7;
   const P = sgInvPers(M, reg, rol), us = new Set(P.map(p=>p.u.usuario));
-  const perDia = p=>{ const Z=SG_NOMINA.zonas[p.reg]; return Z.mensual/Z.personas/diasMes; };
+  const perDia = p=> sgCostoPers(p.u).costo/diasMes;
   const enP = (x,f,t)=>{ const d=fechaLocal(x.fecha_registro); return d>=f&&d<=t; };
   const nom = {sem:{}, mes:{}}; SG_CAD.forEach(c=>{ nom.sem[c]=0; nom.mes[c]=0; });
   const stSet = new Set();
@@ -16426,6 +16465,7 @@ function sgSlideResumen(M, CAD){
   </div>
   <div class="sg-two2"><div><div class="sg-sec">Cubrimiento de cuota por cadena <small>(la línea marca el ritmo esperado ${sgP(M.esperado)})</small></div><div class="sg-cbars">${barras}</div><div class="sg-sec" style="margin-top:12px;">Participación de cada cadena en la cuota total</div>${stack}</div>
   <div><div class="sg-sec">Inversión del equipo <small>(sobre las tiendas atendidas)</small></div>${inv}</div></div>
+  ${sgCostoDegustarHtml(M)}
   <div class="sg-foot" style="font-size:11px;line-height:1.3">${nota} · Sell in = piezas vendidas al costo facturado 2026 (≈${sgN(sgPromedio(M.stores.map(s=>s.ratio_sellin).filter(x=>x>0))*100,0)}% del precio público).</div>`;
   return sgSlide('resumen','Resumen · Seguimiento de cuentas clave ODV', `Cuota ${M.mes.nom}: S${M.weeks[0]}–S${M.weeks[M.weeks.length-1]} ${M.mes.k==='noviembre'?'repartida por peso semanal':'repartida pareja'} · Real al corte de la semana ${M.sem}`, body);
 }
@@ -17074,7 +17114,7 @@ function sgInvPersonas(M, reg, modo, rol){
   const [fMes] = sgFechasSemana(M.weeks[0]); const diasMes = new Date(+M.t0.slice(0,4), +M.t0.slice(5,7), 0).getDate(), diasVent = M.done.length*7;
   const enP = (x,f,t)=>{ const d=fechaLocal(x.fecha_registro); return d>=f&&d<=t; };
   return sgInvPers(M,reg,rol).map(p=>{
-    const Z = SG_NOMINA.zonas[p.reg], dia = Z.mensual/Z.personas/diasMes;
+    const dia = sgCostoPers(p.u).costo/diasMes;
     const st = [...p.keys].map(k=>M.st.get(k)).filter(Boolean), cu = M.caps.filter(x=>x.usuario===p.u.usuario);
     const vis = new Set(cu.filter(x=>x.cadena&&x.tienda&&enP(x,fMes,M.t0)).map(x=>x.cadena+'|'+x.tienda));
     const sum = (fld,fn)=>st.reduce((a,o)=>a+o[fld]*fn(o),0), one = ()=>1;
