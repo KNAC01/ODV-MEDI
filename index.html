@@ -16270,7 +16270,10 @@ function sgInvPers(M, reg, rol){
 }
 const SG_DESC_KEY = 'delico_odv_sg_desc_v1';
 function sgDescGet(){ try{ return JSON.parse(localStorage.getItem(SG_DESC_KEY)||'{}')||{}; }catch(e){ return {}; } }
-const sgDesc = c => Number(sgDescGet()[c])||0;
+/* v193: descuentos fijos por cadena (% de la facturación), tabla 2026 que pasó Ale; 2025 solo de referencia */
+const SG_DESC_FIJO = {'LA COMER':8.39, 'HEB':8.52, 'ALSUPER':13, 'CASA LEY':5.5, 'CALIMAX':6, 'WALMART':4.8, 'SAMS':8.3, 'COSTCO':5.5};
+const SG_DESC_2025 = {'LA COMER':8.39, 'HEB':13.12, 'ALSUPER':11, 'CASA LEY':5.5, 'CALIMAX':6, 'WALMART':4.8, 'SAMS':8.3, 'COSTCO':5.5};
+const sgDesc = c => { const o = sgDescGet()[c]; return (o!=null && o!=='' && isFinite(o)) ? Number(o) : (Number(SG_DESC_FIJO[c])||0); };
 
 /* ---------- v162: detalle descargable de combinaciones sin venta, síntomas históricos, degustación por código ---------- */
 const sgSlug = t => String(t||'todas').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'');
@@ -17126,7 +17129,7 @@ function sgChipsInv(){
 const sgRatioPromTxt = M => { const a=M.stores.map(x=>x.ratio_sellin).filter(x=>x>0); return a.length ? sgN(sgPromedio(a)*100,0)+'%' : '—'; };
 const SG_NOTA_SI = M => `Sell in = las piezas vendidas valuadas al <b>costo facturado 2026</b> (≈${sgRatioPromTxt(M)} del precio público en promedio, ratio propio por tienda). Sell out = venta a precio público.`;
 function sgSetDesc(c, v){
-  const d = sgDescGet(); d[c] = parseFloat(v)||0; try{ localStorage.setItem(SG_DESC_KEY, JSON.stringify(d)); }catch(e){}
+  const d = sgDescGet(); if(String(v).trim()===''||Math.abs((parseFloat(v)||0)-(SG_DESC_FIJO[c]||0))<1e-9) delete d[c]; else d[c] = parseFloat(v)||0; try{ localStorage.setItem(SG_DESC_KEY, JSON.stringify(d)); }catch(e){}
   const M = SG.M, CAD = SG.CAD; sgRehacer({resumen:()=>sgSlideResumen(M,CAD), inversion:()=>sgSlideInversion(M), inversion3:()=>sgSlideInversion3(M), ejec1:()=>sgSlideEjec1(M,CAD), ejec2:()=>sgSlideEjec2(M,CAD)});
 }
 const sgColInv = p => p==null ? 'inherit' : (p>=100 ? 'var(--bad)' : (p>=60 ? 'var(--warn)' : 'inherit'));
@@ -17140,7 +17143,7 @@ function sgSlideInversion(M){
   const IZ = SG_SUBS.map(z=>({z, I:sgInvCalc(M,z,modo,rol)})).filter(x=>x.I.n>0);
   const lect = IZ.map(x=>`<b>${x.z}</b>: ${sgP(sgPct(x.I.T.iSem,x.I.T.sellSem),0)} semana · ${sgP(sgPct(x.I.T.iMes,x.I.T.sellMes),0)} mes`).join(' &nbsp;|&nbsp; ');
   const w = IZ.slice().sort((a,b)=>(sgPct(b.I.T.iMes,b.I.T.sellMes)||0)-(sgPct(a.I.T.iMes,a.I.T.sellMes)||0))[0]; const wp = w ? sgPct(w.I.T.iMes,w.I.T.sellMes) : null;
-  const desc = `<div class="sg-desc">Descuento por cadena (% de la facturación): ${SG_CAD.map(c=>`<label>${SG_NOM[c]} <input type="number" step="0.1" min="0" max="100" value="${sgDesc(c)||''}" placeholder="0" onchange="sgSetDesc('${c}',this.value)">%</label>`).join('')}<span class="sg-note">se guarda en este navegador · sin captura = 0%</span></div>`;
+  const desc = `<div class="sg-desc">Descuento por cadena (% de la facturación): ${SG_CAD.map(c=>`<label>${SG_NOM[c]} <input type="number" step="0.01" min="0" max="100" value="${sgDesc(c)}" onchange="sgSetDesc('${c}',this.value)">%${SG_DESC_2025[c]!==SG_DESC_FIJO[c]?` <small style="color:var(--ink-soft)">(2025: ${SG_DESC_2025[c].toLocaleString('es-MX')}%)</small>`:''}</label>`).join('')}<span class="sg-note">precargados con los descuentos 2026 · se pueden editar (el cambio se guarda en este navegador) · borrar el campo regresa al fijo</span></div>`;
   const body = `<div class="sg-filrow">${sgChipsInv()}<span class="sg-note">${reg||'Todas las zonas'}${rol?' · '+rol:''} · ${I.n} personas · ${LB}</span></div>${desc}
   <div class="sg-k4"><div class="sg-k"><span>${LBU} SEMANAL (todas las tiendas de las rutas)</span><b>${sgM(T.sellSem)}</b><em>${modo==='si'?'a costo facturado 2026':'a precio público'}</em></div><div class="sg-k"><span>% INVERSIÓN / ${LBU} (SEMANA)</span><b>${sgP(sgPct(T.iSem,T.sellSem),1)}</b><em>nómina ${sgP(sgPct(T.nSem,T.sellSem),1)} + gasto ${sgP(sgPct(T.gS,T.sellSem),1)}</em></div><div class="sg-k"><span>% INVERSIÓN / ${LBU} (MES S${M.weeks[0]}–S${M.sem})</span><b>${sgP(sgPct(T.iMes,T.sellMes),1)}</b><em>nómina ${sgP(sgPct(T.nMes,T.sellMes),1)} + gasto ${sgP(sgPct(T.gM,T.sellMes),1)}</em></div><div class="sg-k"><span>RENTABILIDAD (MES, SOBRE SELL IN)</span><b style="color:${sgColRent(T.rentMes)}">${sgP(T.rentMes,1)}</b><em>(sell in − descuentos − inversión) ÷ sell in</em></div></div>
   <div class="sg-tblwrap"><table class="sg-t sm inv1"><thead><tr><th>Cadena</th><th class="n">${LB} sem</th><th class="n">Nómina % sem</th><th class="n">Gasto % sem</th><th class="n">Inversión % sem</th><th class="n">${LB} mes</th><th class="n">Nómina % mes</th><th class="n">Gasto % mes</th><th class="n">Inversión % mes</th><th class="n">Descuento %</th><th class="n">Rentabilidad % (mes)</th></tr></thead><tbody>${rows}</tbody></table></div>
