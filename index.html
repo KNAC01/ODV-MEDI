@@ -1823,7 +1823,7 @@ table.sg-t.ctl th{font-size:9px;padding:4px 4px;white-space:normal;line-height:1
       </div>
       <div class="table-scroll" style="margin-bottom:22px;">
         <table>
-          <thead><tr id="cumpPersonaBodyHead"><th>Persona</th><th>Rol</th><th>Supervisor</th><th>Planeadas</th><th>Cumplidas</th><th>%</th></tr></thead>
+          <thead><tr id="cumpPersonaBodyHead"><th>Persona</th><th>Usuario</th><th>Rol</th><th>Supervisor</th><th>Planeadas</th><th>Cumplidas</th><th>%</th></tr></thead>
           <tbody id="cumpPersonaBody"></tbody>
         </table>
       </div>
@@ -8473,7 +8473,7 @@ function renderCumplimiento(){
   document.getElementById('cumpCumplidas').textContent = cumplidas;
   document.getElementById('cumpPct').textContent = plan.length ? Math.round(cumplidas/plan.length*100)+'%' : '—';
 
-  const filasPersona = Object.values(porPersona).map(p=>({...p, sector: ((APP_DATA.equipo.find(u=>u.nombre===p.nombre)||{}).sector)||'~', rol: (APP_DATA.equipo.find(u=>u.nombre===p.nombre)||{}).rol || '', supervisor: supervisorDePersona(p.nombre), pct: p.planeadas ? Math.round(p.cumplidas/p.planeadas*100) : 0}));
+  const filasPersona = Object.entries(porPersona).map(([usr,p])=>({...p, usuario:usr, sector: ((APP_DATA.equipo.find(u=>u.nombre===p.nombre)||{}).sector)||'~', rol: (APP_DATA.equipo.find(u=>u.nombre===p.nombre)||{}).rol || '', supervisor: supervisorDePersona(p.nombre), pct: p.planeadas ? Math.round(p.cumplidas/p.planeadas*100) : 0}));
   filasPersona.sort((a,b)=> b.pct - a.pct || b.planeadas - a.planeadas);
   const totPersona = filasPersona.reduce((a,p)=>({planeadas:a.planeadas+p.planeadas, cumplidas:a.cumplidas+p.cumplidas}),{planeadas:0,cumplidas:0});
   const totPersonaPct = totPersona.planeadas ? Math.round(totPersona.cumplidas/totPersona.planeadas*100) : 0;
@@ -8481,13 +8481,13 @@ function renderCumplimiento(){
   window.render_cumpPersonaBody = function(){
     const rows2 = (window._cumpPersonaBodyRows || []).map(p=>({...p, nombre_corto: nombreCorto(p.nombre)}));
     const head = document.getElementById('cumpPersonaBodyHead');
-    if(head) head.innerHTML = `${colHead('cumpPersonaBody','nombre_corto','Persona',false)}${colHead('cumpPersonaBody','rol','Rol',false)}${colHead('cumpPersonaBody','supervisor','Supervisor',false)}${colHead('cumpPersonaBody','planeadas','Planeadas',true)}${colHead('cumpPersonaBody','cumplidas','Cumplidas',true)}${colHead('cumpPersonaBody','pct','%',true)}`;
+    if(head) head.innerHTML = `${colHead('cumpPersonaBody','nombre_corto','Persona',false)}${colHead('cumpPersonaBody','usuario','Usuario',false)}${colHead('cumpPersonaBody','rol','Rol',false)}${colHead('cumpPersonaBody','supervisor','Supervisor',false)}${colHead('cumpPersonaBody','planeadas','Planeadas',true)}${colHead('cumpPersonaBody','cumplidas','Cumplidas',true)}${colHead('cumpPersonaBody','pct','%',true)}`;
     if(!anzSortState['cumpPersonaBody']) anzSortState['cumpPersonaBody'] = {campo:'sector', asc:true};
     const filas = ordenarFilas('cumpPersonaBody', rows2, 'sector');
     document.getElementById('cumpPersonaBody').innerHTML = (filas.map(p=>
-      `<tr><td>${nombreCorto(p.nombre)}</td><td>${p.rol}</td><td>${p.supervisor||'—'}</td><td class="num">${p.planeadas}</td><td class="num">${p.cumplidas}</td><td class="num" style="font-weight:700; color:${p.pct===100?'var(--good)':p.pct<60?'var(--bad)':'var(--warn)'};">${p.pct}%</td></tr>`
-    ).join('') || `<tr><td colspan="6" class="empty-state">Sin visitas planeadas para este filtro.</td></tr>`)
-    + (filas.length ? `<tr style="font-weight:800; background:#f7f5e6;"><td colspan="3">Total</td><td class="num">${totPersona.planeadas}</td><td class="num">${totPersona.cumplidas}</td><td class="num">${totPersonaPct}%</td></tr>` : '');
+      `<tr><td>${nombreCorto(p.nombre)}</td><td>${p.usuario||'—'}</td><td>${p.rol}</td><td>${p.supervisor||'—'}</td><td class="num">${p.planeadas}</td><td class="num">${p.cumplidas}</td><td class="num" style="font-weight:700; color:${p.pct===100?'var(--good)':p.pct<60?'var(--bad)':'var(--warn)'};">${p.pct}%</td></tr>`
+    ).join('') || `<tr><td colspan="7" class="empty-state">Sin visitas planeadas para este filtro.</td></tr>`)
+    + (filas.length ? `<tr style="font-weight:800; background:#f7f5e6;"><td colspan="4">Total</td><td class="num">${totPersona.planeadas}</td><td class="num">${totPersona.cumplidas}</td><td class="num">${totPersonaPct}%</td></tr>` : '');
   };
   window.render_cumpPersonaBody();
 
@@ -8640,8 +8640,8 @@ function exportarCumplimientoTabla(tipo){
   const d = window._cumplimientoExport;
   if(!d){ toast('Primero filtra/consulta la vista de cumplimiento.'); return; }
   if(tipo==='persona'){
-    exportarCSV(`cumplimiento_persona_${todayISO()}.csv`, ['Persona','Rol','Supervisor','Planeadas','Cumplidas','%'],
-      d.filasPersona.map(p=>[nombreCorto(p.nombre), p.rol, p.supervisor||'', p.planeadas, p.cumplidas, p.pct]));
+    exportarCSV(`cumplimiento_persona_${todayISO()}.csv`, ['Persona','Usuario','Rol','Supervisor','Planeadas','Cumplidas','%'],
+      d.filasPersona.map(p=>[nombreCorto(p.nombre), p.usuario||'', p.rol, p.supervisor||'', p.planeadas, p.cumplidas, p.pct]));
   } else if(tipo==='cadena'){
     exportarCSV(`cumplimiento_cadena_${todayISO()}.csv`, ['Cadena','Planeadas','Cumplidas','%'],
       d.filasCadena.map(c=>[c.cadena, c.planeadas, c.cumplidas, c.pct]));
