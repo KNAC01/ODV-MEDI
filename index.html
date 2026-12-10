@@ -15793,13 +15793,13 @@ function sgFechasSemana(n){ // semana ISO n de 2026 (lunes–domingo)
 function sgFmtCorta(iso){ const [y,m,d]=iso.split('-'); return d+'/'+['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][+m-1]; }
 function sgFmtMes(iso){ const [y,m,d]=iso.split('-'); return (+d)+' '+SG_MESES[+m-1]; }   // "28 OCT"
 /* Mes de cuota según la semana: S40–S44 = octubre (28 sep–1 nov), S45–S48 = noviembre (2–29 nov) */
-function sgMesDeSem(sem){ return sem>=45 ? {k:'noviembre', ab:'nov', nom:'noviembre', def:[45,46,47,48]} : {k:'octubre', ab:'oct', nom:'octubre', def:[40,41,42,43,44]}; }
+function sgMesDeSem(sem){ return sem>=49 ? {k:'diciembre', ab:'dic', nom:'diciembre', def:[49,50,51,52]} : (sem>=45 ? {k:'noviembre', ab:'nov', nom:'noviembre', def:[45,46,47,48]} : {k:'octubre', ab:'oct', nom:'octubre', def:[40,41,42,43,44]}); }
 function sgSemanasMes(sem){
   const m=(APP_DATA.bi_meta||{});
   if(sem==null){ let s0=null; try{ s0 = SG.sem; }catch(e){} if(s0==null) s0 = (m.semana_en_curso||{}).semana || 44; sem = s0; }
   const mm = sgMesDeSem(sem); return m['semanas_cuota_'+mm.k+'_2026'] || mm.def;
 }
-function sgTodasSemanas(){ return [].concat(sgSemanasMes(40), sgSemanasMes(45)); }
+function sgTodasSemanas(){ const sc=((APP_DATA.bi_meta||{}).semana_en_curso||{}).semana||48; return [].concat(sgSemanasMes(40), sgSemanasMes(45), sgSemanasMes(49).filter(w=>w<=sc)); }
 function sgEsperadoPeso(weeks, sem){ // ritmo esperado = % de la cuota que ya debería estar vendido, ponderado por el peso de cada semana
   let tot=0, ya=0; const set=new Set(weeks);
   (APP_DATA.cumplimiento_semanal||[]).forEach(r=>{ if(!set.has(r.semana)) return; const c=r.cuota_uni||0; tot+=c; if(r.semana<=sem) ya+=c; });
@@ -17588,7 +17588,7 @@ function renderSeguimiento(sinRecarga){
     const semanas = sgTodasSemanas();
     const sel = document.getElementById('sgSemana');
     if(SG.sem==null) SG.sem = sgSemanaDefault();
-    if(sel && !sel.options.length){ sel.innerHTML = semanas.map(w=>`<option value="${w}">${w>=45?'Nov':'Oct'} · Semana ${w} (${sgFmtCorta(sgFechasSemana(w)[0])}–${sgFmtCorta(sgFechasSemana(w)[1])})</option>`).join(''); }
+    if(sel && !sel.options.length){ sel.innerHTML = semanas.map(w=>`<option value="${w}">${w>=49?'Dic':(w>=45?'Nov':'Oct')} · Semana ${w} (${sgFmtCorta(sgFechasSemana(w)[0])}–${sgFmtCorta(sgFechasSemana(w)[1])})</option>`).join(''); }
     if(sel) sel.value = String(SG.sem);
     { const sf=document.getElementById('sgForo'); if(sf) sf.value = SG.foro; const tb=document.getElementById('sgTeamsBtn'); if(tb) tb.textContent = SG.teams ? '🪟 Margen Teams: sí' : '🪟 Margen Teams: no'; }
     sgConstruir(); if(SG.idx>=SG.slides.length) SG.idx = 0; sgPaint();
