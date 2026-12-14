@@ -13439,8 +13439,12 @@ async function brConfirmar(){
   const ids=new Set(r.borrables.map(a=>a.id));
   const quedan=r.todas.filter(a=>!ids.has(a.id));
   closeModal();
-  try{ await saveRutas(quedan); }catch(e){}
-  toast(`Se borraron ${r.borrables.length} registro(s) de ruta.`);
+  let res=null; try{ res = await saveRutas(quedan); }catch(e){ res={ok:false,fallidos:r.borrables.length,error:(e&&e.message)||String(e)}; }
+  if(res && res.fallidos){
+    toast(`⚠️ Solo se pudieron borrar ${r.borrables.length-res.fallidos} de ${r.borrables.length} en la nube${res.error?' ('+res.error+')':''}. Recarga la app (cierra otras pestañas) y vuelve a intentar.`, 12000);
+  } else {
+    toast(`Se borraron ${r.borrables.length} registro(s) de ruta, también en la nube.`, 6000);
+  }
   renderRuta(); try{ renderCalendario(); }catch(e){}
 }
 
@@ -15634,9 +15638,18 @@ function hubFuera(k){
 }
 
 /* ---- AJUSTES ---- */
+/* v206 — borra la copia de rutas de ESTE dispositivo y la vuelve a bajar de la nube (quita registros viejos que ya no existen en la nube). */
+function refrescarRutasDeNube(){
+  const esAdm = currentUser && IMP_PERFILES.includes(currentUser.perfil);
+  const msg = esAdm ? 'Se borra la copia de rutas de ESTE dispositivo y se vuelve a bajar de la nube. Si hiciste cambios que no subieron (error de nube), se pierden. ¿Antes diste "Reenviar rutas al equipo"? ¿Continuar?' : 'Se vuelve a bajar tu plan de rutas desde la nube. ¿Continuar?';
+  if(!confirm(msg)) return;
+  try{ localStorage.removeItem('delico_odv_rutas_v1'); }catch(e){}
+  location.reload();
+}
 function renderHubAjustes(){
   const d = document.getElementById('hubDatos'); if(!d||!currentUser) return;
   d.innerHTML = `<div class="h-dato"><span>Nombre</span><b>${currentUser.nombre}</b></div><div class="h-dato"><span>Usuario</span><b>${currentUser.usuario}</b></div><div class="h-dato"><span>Perfil</span><b>${currentUser.perfil}${currentUser.rol?' · '+currentUser.rol:''}</b></div>`;
+  d.insertAdjacentHTML('beforeend','<button class="btn btn-ghost" style="margin-top:10px;" onclick="refrescarRutasDeNube()">🔄 Refrescar mis rutas desde la nube</button>');
   hubFotoPintar(); hubUIAplicar();
 }
 
