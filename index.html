@@ -5610,7 +5610,7 @@ function getCheckin(){
 function setCheckin(v){ v ? localStorage.setItem(CHECKIN_KEY, JSON.stringify(v)) : localStorage.removeItem(CHECKIN_KEY); }
 function misTiendasHoy(){
   const hoy = todayISO();
-  return getRutas().filter(a => a.usuario===currentUser.usuario && a.tipo==='visita' && a.tienda && a.fecha>=hoy).sort((a,b)=>a.fecha.localeCompare(b.fecha)).slice(0,10);
+  return ordenarVisitasDia(getRutas().filter(a => a.usuario===currentUser.usuario && a.tipo==='visita' && a.tienda && a.fecha>=hoy)).slice(0,30);
 }
 function updatePrioridadesBadge(){
   const badge = document.getElementById('prioridadesBadge');
@@ -5662,7 +5662,7 @@ function renderCheckinBar(){
       <span style="font-size:13px; font-weight:700; color:var(--brand-dark);">Haz check-in en tu tienda de hoy:</span>
       <select id="checkinSelect" style="flex:1; min-width:180px; padding:8px; border:1px solid var(--line); border-radius:8px;">
         <option value="">Selecciona tu tienda...</option>
-        ${opciones.map((o,i)=>`<option value="${i}">${o.fecha} — ${o.tienda} (${o.cadena||''} · ${o.rol||''})</option>`).join('')}
+        ${opciones.map((o,i)=>`<option value="${i}">${o.fecha} — ${o.cod?o.cod+' · ':''}${o.tienda} (${o.cadena||''} · ${o.rol||''})</option>`).join('')}
       </select>
       <button class="btn btn-brand" onclick="hacerCheckin()">Check-in</button>
     </div>`;
@@ -13252,6 +13252,15 @@ const DAY_NAMES = ['Viernes','Sábado','Domingo','Lunes','Martes','Miércoles','
 const TIPO_DIA = [['visita','Visita a tienda'],['descanso','Día de descanso'],['vacacion','Vacación'],['home_office','Home office'],['incidencia','Incapacidad'],['otra','Otra']];
 const TIPO_DIA_LABEL = Object.fromEntries(TIPO_DIA);
 const ROLES_TIENDA = ['Promotoría','Degustación','Supervisión'];
+/* v199 — código de visita por tienda y día: P1..P6 = Promotoría 1..6, D1..D3 = Degustación 1..3 (la degustación incluye promotoría).
+   El número es el consecutivo: en el día van primero las P (P1, P2…) y luego las D (D1, D2…). Cada tienda lleva UN rol por día. */
+const CODIGOS_VISITA = ['P1','P2','P3','P4','P5','P6','D1','D2','D3'];
+function codNorm(c){ const m=/^\s*([PD])\s*([1-9]\d*)/i.exec(String(c==null?'':c)); return m ? m[1].toUpperCase()+m[2] : ''; }
+function codRol(c){ c=codNorm(c); return c ? (c[0]==='D'?'Degustación':'Promotoría') : ''; }
+function codOrden(c){ c=codNorm(c); return c ? (c[0]==='P'?0:100)+(+c.slice(1)) : 500; }
+function codTexto(c){ c=codNorm(c); return c ? (c[0]==='D'?'Degustación ':'Promotoría ')+c.slice(1) : ''; }
+function codSugerencia(c){ c=codNorm(c); if(!c) return ''; return c[0]==='D' ? `${c} · Degustación ${c.slice(1)} (incluye promotoría)` : `${c} · Promotoría ${c.slice(1)}`; }
+function ordenarVisitasDia(arr){ return arr.map((a,i)=>[a,i]).sort((x,y)=> (x[0].fecha||'').localeCompare(y[0].fecha||'') || codOrden(x[0].cod)-codOrden(y[0].cod) || x[1]-y[1]).map(x=>x[0]); }
 
 /* Inicio de la "semana de campo" (viernes a jueves) que contiene la fecha d — se usa para Calendario,
    Asignación de ruta, Pre-plan y el bloqueo de semanas ya publicadas. NO se usa para las semanas ISO
@@ -13283,7 +13292,7 @@ function getSemanasPublicadas(){ return JSON.parse(localStorage.getItem('delico_
 /* Semanas ya guardadas quedan bloqueadas para edición; se desbloquean manualmente con el lápiz.
    rutaUnlockedWeeks vive solo en memoria (se re-bloquea al recargar la página o al re-guardar). */
 let rutaUnlockedWeeks = new Set();
-function serializeRutaEntry(a){ return [a.fecha,a.usuario,a.tipo,a.cadena||'',a.tienda||'',a.rol||''].join('|'); }
+function serializeRutaEntry(a){ return [a.fecha,a.usuario,a.tipo,a.cadena||'',a.tienda||'',a.rol||'',a.cod||''].join('|'); }
 function getSnapshotSemana(startISO){ const raw = localStorage.getItem('delico_odv_ruta_snap_'+startISO); return raw ? JSON.parse(raw) : null; }
 function saveSnapshotSemana(startISO, endISO){
   const entradas = getRutas().filter(a=>a.fecha>=startISO && a.fecha<=endISO);
@@ -13464,6 +13473,10 @@ function renderRutaCard(a, locked){
       <div style="display:flex; gap:3px; margin-top:4px; flex-wrap:wrap;">
         ${ROLES_TIENDA.map(r=>`<button type="button" ${dis} class="rc-rolbtn ${a.rol===r?'active':''}" onclick="updRuta('${a.id}','rol','${r}')">${r}</button>`).join('')}
       </div>
+      <div style="font-size:9.5px; color:var(--ink-soft); margin:5px 0 2px; text-transform:uppercase; font-weight:700; letter-spacing:.02em;">Código de visita (P = promotoría · D = degustación)</div>
+      <div style="display:flex; gap:3px; flex-wrap:wrap;">
+        ${CODIGOS_VISITA.map(c=>`<button type="button" ${dis} class="rc-rolbtn ${a.cod===c?'active':''}" onclick="updRutaCod('${a.id}','${c}')" title="${codTexto(c)}">${c}</button>`).join('')}
+      </div>
       ${locked?'':`<button type="button" class="btn btn-ghost" style="font-size:10px; padding:3px 6px; margin-top:5px;" onclick="agregarOtraTiendaMismoDia('${a.id}')">+ otra tienda ese día</button>`}`;
   }
   const vacAlerta = a.tipo==='visita' ? vacacionEnFecha(a.usuario, a.fecha) : null;
@@ -13487,8 +13500,20 @@ function updRuta(id, field, value){
   if(idx<0) return;
   if(fechaBloqueada(arr[idx].fecha)){ toast('Esta semana ya está guardada. Da clic en "✏️ Editar" para modificarla.'); return; }
   arr[idx][field] = value;
-  if(field==='tipo' && value!=='visita'){ arr[idx].cadena=''; arr[idx].tienda=''; arr[idx].rol=''; }
+  if(field==='rol' && arr[idx].cod && codRol(arr[idx].cod)!==value) arr[idx].cod = '';
+  if(field==='tipo' && value!=='visita'){ arr[idx].cadena=''; arr[idx].tienda=''; arr[idx].rol=''; arr[idx].cod=''; }
   if(field==='cadena'){ arr[idx].tienda=''; }
+  saveRutas(arr);
+  renderRuta();
+}
+/* v199 — un clic en el código (P1, D2…) fija el código y el rol de esa tienda ese día; si ya estaba, lo quita. */
+function updRutaCod(id, cod){
+  const arr = getRutas();
+  const idx = arr.findIndex(a=>a.id===id);
+  if(idx<0) return;
+  if(fechaBloqueada(arr[idx].fecha)){ toast('Esta semana ya está guardada. Da clic en "✏️ Editar" para modificarla.'); return; }
+  if(arr[idx].cod===cod){ arr[idx].cod=''; }
+  else { arr[idx].cod=cod; arr[idx].rol=codRol(cod); }
   saveRutas(arr);
   renderRuta();
 }
@@ -13764,12 +13789,12 @@ function impLeerHoja(filas){
         const e = IMP_ESTADOS[t];
         if(!dia.estado || IMP_PRIO[e]>IMP_PRIO[dia.estado]) dia.estado = e;
       } else if(t==='PENDIENTE' || t===''){ out.pendientes++; }
-      else if(/^[1-9]\d*$/.test(t) || t==='X'){
+      else if(/^[1-9]\d*$/.test(t) || t==='X' || /^[PD][1-9]$/.test(t)){
         if(!demo) return; // un "1" en una fila sin tienda no sirve
         const sk = detTxt+'|'+impNrm(tienda)+'|'+impNrm(cadena);
         if(!out.tiendas[sk]) out.tiendas[sk] = {det:detTxt, tienda, cadena, m:impBuscarTienda(detTxt, tienda, cadena), store:null, veces:0};
         out.tiendas[sk].veces++;
-        if(!dia.visitas.some(v=>v.sk===sk)) dia.visitas.push({sk, rolTxt});
+        if(!dia.visitas.some(v=>v.sk===sk)) dia.visitas.push({sk, rolTxt, cod: codNorm(t)});
       } else { out.desconocidos[t] = (out.desconocidos[t]||0)+1; }
     });
   }
@@ -13845,7 +13870,7 @@ function impPropuesta(){
       const d = p.dias[fecha];
       let recs = [];
       if(d.estado) recs = [{fecha, usuario:u.usuario, nombre:u.nombre, tipo:d.estado, cadena:'', tienda:'', rol:''}];
-      else recs = d.visitas.map(v=>{ const s=impStoreDe(v.sk); return {fecha, usuario:u.usuario, nombre:u.nombre, tipo:'visita', cadena:s.cadena, tienda:s.tienda, rol:impRolDe(u, v.rolTxt)}; });
+      else recs = d.visitas.map(v=>{ const s=impStoreDe(v.sk); return {fecha, usuario:u.usuario, nombre:u.nombre, tipo:'visita', cadena:s.cadena, tienda:s.tienda, rol:(v.cod?codRol(v.cod):impRolDe(u, v.rolTxt)), cod:v.cod||''}; });
       if(recs.length) out.push({usuario:u.usuario, nombre:u.nombre, fecha, recs, conVisitaYEstado: !!(d.estado && d.visitas.length)});
     });
   });
@@ -14164,7 +14189,7 @@ const ROL_ORDEN_RESUMEN = ['DEGUSTACIÓN','HÍBRIDO','PROMOTORÍA','SUPERVISIÓN
 const ROLES_EMBAJADOR = ['DEGUSTACIÓN','HÍBRIDO','PROMOTORÍA'];
 
 function detalleRutaEntry(a){
-  if(a.tipo === 'visita') return `${a.tienda || '(sin tienda)'}${a.rol? ' · '+a.rol : ''}`;
+  if(a.tipo === 'visita') return `${a.tienda || '(sin tienda)'}${a.cod? ' · '+a.cod : (a.rol? ' · '+a.rol : '')}`;
   return TIPO_DIA_LABEL[a.tipo] || a.tipo;
 }
 function buildResumenNode(scope){
@@ -15403,9 +15428,12 @@ function renderHubInicio(){
   const t = ci ? {tienda:ci.tienda, cadena:ci.cadena} : ths[0];
   const sinRuta = !t;
   let tarjeta = '';
+  const nHoy = ths.length;
+  const tituloHoy = (!ci && nHoy>=1) ? `${nHoy} ${nHoy===1?'tienda':'tiendas'} hoy` : 'Tu tienda de hoy';
   if(t){
     const st = hubStats(t);
-    tarjeta = `<button class="h-tdark" onclick="hubIr('ejecutar')"><div class="h-logo">${(t.cadena||t.tienda||'').slice(0,2).toUpperCase()}</div><div><b>${t.tienda}</b><small>${ci?'Ya estás en tienda · toca para continuar':'Toca para ver tu plan de hoy'}</small>${st.cuota!=null?`<small>★ Cuota ${st.cuota}%</small>`:''}</div><span class="h-go">›</span></button>`;
+    const listaHoy = (!ci && nHoy>=2) ? `<small style="white-space:normal;">${ths.map((x,i)=>`${i+1}. ${x.cod?x.cod+' · ':''}${hubEsc(x.tienda)}`).join('<br>')}</small>` : '';
+    tarjeta = `<button class="h-tdark" onclick="hubIr('ejecutar')"><div class="h-logo">${(t.cadena||t.tienda||'').slice(0,2).toUpperCase()}</div><div><b>${(!ci && nHoy>=2)?'Empiezas en '+hubEsc(t.tienda):hubEsc(t.tienda)}</b><small>${ci?'Ya estás en tienda · toca para continuar':(t.cod?codSugerencia(t.cod)+' · ':'')+'Toca para ver tu plan de hoy'}</small>${listaHoy}${st.cuota!=null?`<small>★ Cuota ${st.cuota}%</small>`:''}</div><span class="h-go">›</span></button>`;
   } else {
     tarjeta = `<button class="h-tdark" onclick="hubIr('ejecutar')"><div class="h-logo">—</div><div><b>Sin tienda asignada hoy</b><small>Toca para ver más opciones</small></div><span class="h-go">›</span></button>`;
   }
@@ -15413,7 +15441,7 @@ function renderHubInicio(){
   _hubNoticias = getNoticias().slice(0,10);
   el.innerHTML = `
     <div class="h-hola"><button class="h-avatar" onclick="hubIr('ajustes')" aria-label="Mi perfil y ajustes"><span class="hubAv" style="display:contents"></span><i>⚙</i></button><div><b>¡Hola ${nombre}!</b><small>${hoy.charAt(0).toUpperCase()+hoy.slice(1)}</small></div><svg class="h-logo" viewBox="1815 528 910 583" role="img" aria-label="Délico"><use href="#logoDelico" width="3024" height="1728"/></svg></div>
-    <h3>Tu tienda de hoy</h3>${tarjeta}
+    <h3>${tituloHoy}</h3>${tarjeta}
     ${esEmb?'':'<h3>Resumen de mi equipo</h3><div class="h-grid2 tight" id="hubKpis"></div>'}
     <h3>Modo Medi</h3>
     <div class="h-row3">
@@ -15597,8 +15625,9 @@ function _renderHubEjecutar(){
     } else {
       const st = hubStats(l[0]);
       const pg = (lb, v)=> v==null ? `<div class="h-pg"><div class="l"><span>${lb}</span><span>—</span></div></div>` : `<div class="h-pg"><div class="l"><span>${lb}</span><span>${v}%</span></div><div class="b"><i style="width:${Math.min(100,v)}%"></i></div></div>`;
-      card.innerHTML = `<div class="h-tp"><div class="h-logo">${(l[0].cadena||'').slice(0,2).toUpperCase()}</div><div><b>${l[0].tienda}</b><small>Tu tienda de hoy · ${l[0].cadena||''}</small></div></div>`
-        + (l.length>1 ? `<select id="hubTiendaSel" onchange="hubCambiaTienda()">${l.map((x,i)=>`<option value="${i}">${x.tienda}</option>`).join('')}</select>` : '')
+      card.innerHTML = `<div class="h-tp"><div class="h-logo" id="hubTpLogo">${(l[0].cadena||'').slice(0,2).toUpperCase()}</div><div><b id="hubTpNom">${l[0].tienda}</b><small id="hubTpSub">${l.length>1?l.length+' tiendas hoy':'Tu tienda de hoy'} · ${l[0].cadena||''}</small></div></div>`
+        + `<div id="hubTpSug" style="font-size:12px; font-weight:700; color:var(--brand-dark); margin:6px 0 2px;">${l[0].cod?'Sugerencia de visita: '+hubEsc(codSugerencia(l[0].cod)):''}</div>`
+        + (l.length>1 ? `<select id="hubTiendaSel" onchange="hubCambiaTienda()">${l.map((x,i)=>`<option value="${i}">${i+1}. ${x.cod?x.cod+' · ':''}${x.tienda}</option>`).join('')}</select>` : '')
         + `<div id="hubPct">${pg('Escalón sueldo', st.escalon)}${pg('Cobertura de cuota', st.cuota)}${pg('Distribución', st.dist)}</div>`;
     }
     /* plan de hoy */
@@ -15627,6 +15656,10 @@ function _renderHubEjecutar(){
 function hubCambiaTienda(){
   const sel = document.getElementById('hubTiendaSel'); const l = window._hubTiendasHoy||[]; const t = l[+sel.value]; if(!t) return;
   const st = hubStats(t);
+  const _e=(id,h)=>{ const x=document.getElementById(id); if(x) x.innerHTML=h; };
+  _e('hubTpLogo',(t.cadena||'').slice(0,2).toUpperCase()); _e('hubTpNom',t.tienda);
+  _e('hubTpSub',`${l.length} tiendas hoy · ${t.cadena||''}`);
+  _e('hubTpSug', t.cod ? 'Sugerencia de visita: '+hubEsc(codSugerencia(t.cod)) : '');
   const pg = (lb, v)=> v==null ? `<div class="h-pg"><div class="l"><span>${lb}</span><span>—</span></div></div>` : `<div class="h-pg"><div class="l"><span>${lb}</span><span>${v}%</span></div><div class="b"><i style="width:${Math.min(100,v)}%"></i></div></div>`;
   document.getElementById('hubPct').innerHTML = pg('Escalón sueldo', st.escalon)+pg('Cobertura de cuota', st.cuota)+pg('Distribución', st.dist);
 }
@@ -15835,6 +15868,8 @@ function sgColorDoh(d){ return d==null ? 'inherit' : (d>SG_DOH_ALTO ? 'var(--war
 const sgPromedio = a => a.length ? a.reduce((x,y)=>x+y,0)/a.length : null;
 
 /* ---------- modelo de datos ---------- */
+let SG_SIN_CUOTA=false;
+function sgDe(real,cuota){ return SG_SIN_CUOTA ? sgN(real)+' pzas vendidas (sin cuota)' : sgN(real)+' de '+sgN(cuota)+' pzas'; }
 function sgModelo(sem){
   const weeks = sgSemanasMes(sem), done = weeks.filter(w=>w<=sem), nW = weeks.length, MM = sgMesDeSem(sem);
   const [f0,t0] = sgFechasSemana(sem);
@@ -15883,9 +15918,10 @@ function sgModelo(sem){
   const capsSem = caps.filter(c=>{ const d=capDia(c); return d>=f0&&d<=t0; });
   const tiendasVisSem = new Set(capsSem.map(c=>c.cadena+'|'+c.tienda));
   // solo se analiza lo que está en el plan del mes: tiendas con cuota (las demás no existen para la junta)
-  [...st.keys()].forEach(k=>{ if(!(st.get(k).cuota>0)) st.delete(k); });
+  const sinCuota = ![...st.values()].some(o=>o.cuota>0); SG_SIN_CUOTA = sinCuota;   // mes sin cuota cargada (ej. diciembre): se muestra la venta real de todas las tiendas con datos
+  [...st.keys()].forEach(k=>{ const o=st.get(k); if(sinCuota ? !(o.obj>0 || o.real>0 || o.realSem>0) : !(o.cuota>0)) st.delete(k); });
   const combosPlan = combos.filter(c=>st.has(sgKey(c.cadena,c.num_tienda)));
-  return {sem, weeks, done, nW, f0, t0, st, stores, combos:combosPlan, cmb, sku, vis:visSem, visMesRutas, realSet, caps, capsSem, tiendasVisSem, tiendaSemVis, hist, esperado: sgEsperadoPeso(weeks, sem), mes:MM, capDia};
+  return {sinCuota, sem, weeks, done, nW, f0, t0, st, stores, combos:combosPlan, cmb, sku, vis:visSem, visMesRutas, realSet, caps, capsSem, tiendasVisSem, tiendaSemVis, hist, esperado: sgEsperadoPeso(weeks, sem), mes:MM, capDia};
 }
 /* agregado a nivel tienda (sin filtros por código) */
 function sgAgg(M, filtro){
@@ -16474,7 +16510,7 @@ function sgSlideResumen(M, CAD){
   const peor = [...porCad].sort((x,y)=>(x.a.pctC??999)-(y.a.pctC??999))[0], mejor = [...porCad].sort((x,y)=>(y.a.pctC??-1)-(x.a.pctC??-1))[0];
   const Y = sgYoYCore(M), yv = v=>`<b style="color:${v>=0?'var(--good)':'var(--bad)'}">${v>=0?'+':''}${sgN(v,0)}%</b>`;
   const AI = sgAggF(M,{inn:'con'}), AC = sgAggF(M,{inn:'sin'}), cT = (AI.cuota+AC.cuota)||1;
-  const linea = (nom,a)=>`<b>${nom}</b>: <b style="color:${sgColor(a.pctC,M.esperado)}">${sgP(a.pctC)}</b> de su cuota (${sgN(a.real)} de ${sgN(a.cuota)} pzas, pesa ${sgP(a.cuota/cT*100)}) · ${(a.vsAA==null||a.m25<100)?'mes vs AA: base del año pasado muy baja (producto nuevo)':'mes vs AA '+yv(a.vsAA)}.`;
+  const linea = (nom,a)=>`<b>${nom}</b>: <b style="color:${sgColor(a.pctC,M.esperado)}">${sgP(a.pctC)}</b> de su cuota (${sgDe(a.real,a.cuota)}, pesa ${sgP(a.cuota/cT*100)}) · ${(a.vsAA==null||a.m25<100)?'mes vs AA: base del año pasado muy baja (producto nuevo)':'mes vs AA '+yv(a.vsAA)}.`;
   const fI = Math.max(0,AI.cuota-AI.real), fC = Math.max(0,AC.cuota-AC.real);
   const insY1 = linea('Core',AC) + ' ' + linea('Innovación',AI);
   const insY2 = `Lo que más falta: <b>${fC>=fI?'core':'innovación'}</b> (${sgN(Math.max(fC,fI))} pzas); ${fC>=fI?'innovación':'core'} ${sgN(Math.min(fC,fI))}.`;
@@ -16507,7 +16543,7 @@ function sgSlideResumen(M, CAD){
   const insK = tot.piezas ? [
     topProd?`Mayor riesgo: <b>${sgEsc(topProd.k)}</b> (${sgN(topProd.riesgo)} pzas, ${sgM(topProd.valor)}). Participación por cadena:${miniK}`:'Sin producto con riesgo relevante.'] : ['Todavía no hay caducidades capturadas por el equipo.'];
   const COL = {'WALMART':'var(--brand-dark)','LA COMER':'var(--lilac-dark)','SAMS':'var(--spring-dark)','HEB':'var(--warn)'};
-  const barras = porCad.map(x=>`<div class="sg-cbar"><span>${SG_NOM[x.c]}</span><div class="sg-cbar-t"><i style="width:${Math.min(100,x.a.pctC||0)}%;background:${sgColor(x.a.pctC,M.esperado)}"></i><u style="left:${M.esperado}%"></u></div><b style="color:${sgColor(x.a.pctC,M.esperado)}">${sgP(x.a.pctC,1)}</b><em>${sgN(x.a.real)} de ${sgN(x.a.cuota)} pzas</em></div>`).join('');
+  const barras = porCad.map(x=>`<div class="sg-cbar"><span>${SG_NOM[x.c]}</span><div class="sg-cbar-t"><i style="width:${Math.min(100,x.a.pctC||0)}%;background:${sgColor(x.a.pctC,M.esperado)}"></i><u style="left:${M.esperado}%"></u></div><b style="color:${sgColor(x.a.pctC,M.esperado)}">${sgP(x.a.pctC,1)}</b><em>${sgDe(x.a.real,x.a.cuota)}</em></div>`).join('');
   const stack = `<div class="sg-stack">${porCad.map(x=>`<i style="width:${sgPct(x.a.cuota,A.cuota)}%;background:${COL[x.c]}" title="${SG_NOM[x.c]} ${sgP(sgPct(x.a.cuota,A.cuota),1)}">${sgPct(x.a.cuota,A.cuota)>=7?SG_NOM[x.c]+' '+sgP(sgPct(x.a.cuota,A.cuota)):''}</i>`).join('')}</div>`;
   // inversión por día
   const I = sgInvCalc(M,'','so');
@@ -16520,8 +16556,8 @@ function sgSlideResumen(M, CAD){
   const notaMix = `<b>Distribución vs mix:</b> distribución = % de combinaciones objetivo (tienda-código) con venta · mix con inventario = % con piezas hoy en tienda (menor = quiebres, surtir; mayor = producto parado). Objetivo ${SG_OBJ_DIST}%.`;
   const nota = `<b>${act.length} personas activas</b>${vacs.length?` y <b>${vacs.length} vacante(s)</b> (${tiendasVac.size} tiendas sin persona)`:''} · <b>${[...M.st.values()].filter(o=>o.cuota>0).length} tiendas</b> con cuota · las tiendas compartidas (promotoría + degustación) cuentan una sola vez en los totales.`;
   const body = `<div class="sg-cards5">
-    ${sgCard('CUOTA MENSUAL (sueldo)', sgP(A.pctC,1), `${sgN(A.real)} de ${sgN(A.cuota)} pzas`, sgChipAA(A.vsAA), insC, sgColor(A.pctC,M.esperado))}
-    ${sgCard('CUOTA BONO', sgP(A.pctE,1), `${sgN(A.real)} de ${sgN(A.esc)} pzas`, `ritmo esperado ${sgP(M.esperado)}`, insB, sgColor(A.pctE,M.esperado))}
+    ${sgCard('CUOTA MENSUAL (sueldo)', sgP(A.pctC,1), `${sgDe(A.real,A.cuota)}`, sgChipAA(A.vsAA), insC, sgColor(A.pctC,M.esperado))}
+    ${sgCard('CUOTA BONO', sgP(A.pctE,1), `${sgDe(A.real,A.esc)}`, `ritmo esperado ${sgP(M.esperado)}`, insB, sgColor(A.pctE,M.esperado))}
     ${sgCard('DISTRIBUCIÓN', sgPD(A.dist,1), `${sgN(A.conv)} combinaciones con venta de ${sgN(A.obj)}`, `Objetivo ${SG_OBJ_DIST}% · ${A.dist>=SG_OBJ_DIST?'cumplido':'faltan '+sgN(SG_OBJ_DIST-A.dist,1)+' pts'}`, insD, sgColor(A.dist,SG_OBJ_DIST))}
     ${sgCard('CUMPLIMIENTO RUTA', sgP(R.pct), `${R.real} realizadas de ${R.prog} (sem ${M.sem}) · <b>Asistencia ${sgP(AS.pct)}</b>`, `Centro ${sgP(Rc.pct)} · Foráneas ${sgP(Rf.pct)}`, insR, sgColor(R.pct,90))}
     ${sgCard('PRÓX. A CADUCAR (≤90 d)', sgM(tot.riesgoV), `${sgN(tot.riesgoPz)} pzas en riesgo de ${sgN(tot.cap90Pz)} capturadas`, `${sgN(tot.vencPz)} pzas ya vencidas`, insK, tot.riesgoPz>0?'var(--bad)':'var(--good)')}
@@ -16530,7 +16566,7 @@ function sgSlideResumen(M, CAD){
   <div><div class="sg-sec">Inversión del equipo <small>(sobre las tiendas atendidas)</small></div>${inv}</div></div>
   ${cdHtml}
   <div class="sg-foot" style="font-size:11px;line-height:1.3">${nota} · Sell in = piezas vendidas al costo facturado 2026 (≈${sgN(sgPromedio(M.stores.map(s=>s.ratio_sellin).filter(x=>x>0))*100,0)}% del precio público).</div>`;
-  return sgSlide('resumen','Resumen · Seguimiento de cuentas clave ODV', `Cuota ${M.mes.nom}: S${M.weeks[0]}–S${M.weeks[M.weeks.length-1]} ${M.mes.k==='noviembre'?'repartida por peso semanal':'repartida pareja'} · Real al corte de la semana ${M.sem}`, body);
+  return sgSlide('resumen','Resumen · Seguimiento de cuentas clave ODV', (M.sinCuota ? `${M.mes.nom[0].toUpperCase()+M.mes.nom.slice(1)} sin cuota cargada: solo venta real, inventario y distribución · Corte de la semana ${M.sem}` : `Cuota ${M.mes.nom}: S${M.weeks[0]}–S${M.weeks[M.weeks.length-1]} ${M.mes.k==='noviembre'?'repartida por peso semanal':'repartida pareja'} · Real al corte de la semana ${M.sem}`), body);
 }
 
 function sgSlideEquipo(M){
@@ -16586,8 +16622,8 @@ function sgSlideCadena(M, c, CAD){
   const fam = sgFamCuota(M,c,F);
   const body = `<div class="sg-filrow">${sgChipsFil(c)}<span class="sg-note">${A.n} tiendas${F.inn==='con'?` · innovación: ${sgEsc(SG_INN_TXT[c]||'')}`:''}</span></div>
   <div class="sg-big4">
-    <div class="sg-kpi"><div class="sg-card-l">CUOTA MENSUAL (sueldo)</div><div class="sg-card-big" style="color:${sgColor(A.pctC,M.esperado)}">${sgP(A.pctC,1)}</div><div class="sg-card-s">${sgN(A.real)} de ${sgN(A.cuota)} pzas</div><div class="sg-chip">${sgChipAA(A.vsAA)}</div></div>
-    <div class="sg-kpi"><div class="sg-card-l">CUOTA BONO</div><div class="sg-card-big" style="color:${sgColor(A.pctE,M.esperado)}">${sgP(A.pctE,1)}</div><div class="sg-card-s">${sgN(A.real)} de ${sgN(A.esc)} pzas</div><div class="sg-chip">ritmo esperado ${sgP(M.esperado)}</div></div>
+    <div class="sg-kpi"><div class="sg-card-l">CUOTA MENSUAL (sueldo)</div><div class="sg-card-big" style="color:${sgColor(A.pctC,M.esperado)}">${sgP(A.pctC,1)}</div><div class="sg-card-s">${sgDe(A.real,A.cuota)}</div><div class="sg-chip">${sgChipAA(A.vsAA)}</div></div>
+    <div class="sg-kpi"><div class="sg-card-l">CUOTA BONO</div><div class="sg-card-big" style="color:${sgColor(A.pctE,M.esperado)}">${sgP(A.pctE,1)}</div><div class="sg-card-s">${sgDe(A.real,A.esc)}</div><div class="sg-chip">ritmo esperado ${sgP(M.esperado)}</div></div>
     <div class="sg-kpi"><div class="sg-card-l">DISTRIBUCIÓN</div><div class="sg-card-big" style="color:${sgColor(A.dist,SG_OBJ_DIST)}">${sgPD(A.dist,1)}</div><div class="sg-card-s">${sgN(A.conv)} combinaciones con venta de ${sgN(A.obj)}<br>${sgLinkSV(c,F.reg,F.inn,A.obj-A.conv,sgN(A.obj-A.conv)+' con venta cero · descargar')}</div><div class="sg-chip">Objetivo ${SG_OBJ_DIST}% · ${A.dist>=SG_OBJ_DIST?'cumplido':'faltan '+sgN(SG_OBJ_DIST-A.dist,1)+' pts'}</div></div>
     <div class="sg-kpi"><div class="sg-card-l">CUMPLIMIENTO RUTA</div><div class="sg-card-big" style="color:${sgColor(R.pct,90)}">${sgP(R.pct)}</div><div class="sg-card-s">${R.real} realizadas de ${R.prog} · 🥄 ${sgN(ch.sem)} charolas (sem) · ${sgN(ch.mes)} (mes)</div><div class="sg-chip">semana ${M.sem}</div></div>
   </div>
