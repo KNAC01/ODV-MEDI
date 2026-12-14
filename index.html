@@ -3806,6 +3806,12 @@ const BORRADO_SELECTIVO_OPCIONES = [
     detalle: 'Cierra el check-in activo en este celular/computadora y borra las rutas asignadas (asignación del mes) de todo el equipo en la nube.',
   },
   {
+    key: 'rutas_rango',
+    label: 'Plan de rutas de un rango de fechas',
+    detalle: 'Borra SOLO las rutas/plan (visitas, descansos, vacaciones…) de todo el equipo entre las fechas que pongas abajo. Lo anterior y lo posterior se queda igual. No toca capturas.',
+    rango: true,
+  },
+  {
     key: 'pipeline_ajustes',
     label: 'Ajustes de Pipeline de prueba',
     detalle: 'Lo capturado en las tarjetas de Pipeline: inventario real, comentarios y estatus de las alertas (venta cero / inventario negativo / excedente) — de todo el equipo.',
@@ -3824,6 +3830,7 @@ function abrirBorradoSelectivoPruebas(){
       ${BORRADO_SELECTIVO_OPCIONES.map(o=>`<div class="field full" style="border:1px solid var(--line); border-radius:8px; padding:8px 10px;">
         <label style="font-weight:700; font-size:13px; display:flex; align-items:center; gap:8px;"><input type="checkbox" id="bs_${o.key}" style="width:auto; margin-right:6px;"> ${o.label}</label>
         <p style="font-size:11.5px; color:var(--ink-soft); margin:3px 0 0 22px;">${o.detalle}</p>
+        ${o.rango ? `<div style="display:flex; gap:8px; align-items:center; margin:6px 0 0 22px; flex-wrap:wrap; font-size:12px;">Del <input type="date" id="bsRangoDesde" value="${isoDate(new Date(Date.now()+86400000))}" style="width:auto;"> al <input type="date" id="bsRangoHasta" value="${new Date().getFullYear()}-12-31" style="width:auto;"> <span id="bsRangoCuenta" style="color:var(--bad); font-weight:700;"></span></div>` : ''}
       </div>`).join('')}
       <div class="field full">
         <label>Para confirmar, escribe <b>BORRAR TODO</b>:</label>
@@ -3849,6 +3856,13 @@ async function ejecutarBorradoSelectivoPruebas(){
     const promesas = [];
     if(seleccion.includes('capturas_medi')) promesas.push(borrarTodasLasCapturasMedi());
     if(seleccion.includes('checkin_rutas')) promesas.push(_rutasSync.save([]));
+    else if(seleccion.includes('rutas_rango')){
+      const d = (document.getElementById('bsRangoDesde')||{}).value, h = (document.getElementById('bsRangoHasta')||{}).value;
+      if(!d || !h || d>h){ toast('Revisa las fechas del rango.'); if(btn){ btn.disabled=false; btn.textContent=textoOriginal; } return; }
+      const todas = getRutas(), quedan = todas.filter(a=>!(a.fecha>=d && a.fecha<=h));
+      if(!window.confirm(`Se van a borrar ${todas.length-quedan.length} registro(s) de ruta del ${d} al ${h}, de todo el equipo. ¿Seguro?`)){ if(btn){ btn.disabled=false; btn.textContent=textoOriginal; } return; }
+      promesas.push(_rutasSync.save(quedan));
+    }
     if(seleccion.includes('pipeline_ajustes')) promesas.push(_pipelineAjustesSync.save([]));
     const resultados = await Promise.all(promesas);
     if(seleccion.includes('checkin_rutas')) setCheckin(null);
@@ -13936,12 +13950,12 @@ function impRenderModal(){
   }).join('');
   const sinReconocer = Object.entries(imp.tiendas).filter(([sk,t])=>!t.m.store && !t.store);
   const tiendasHtml = sinReconocer.length ? `
-    <div class="lbl" style="font-size:11px; font-weight:700; text-transform:uppercase; color:var(--brand-dark); margin:14px 0 4px;">Tiendas que no pude identificar (${sinReconocer.length})</div>
-    <p style="font-size:11.5px; color:var(--ink-soft); margin:0 0 6px;">Si no eliges nada, se cargan tal como vienen en el archivo (con el nombre escrito). Si quieres, busca la tienda correcta del catálogo.</p>
+    <details style="margin-top:14px;"><summary style="cursor:pointer; font-size:12px; font-weight:700; color:var(--brand-dark);">ℹ️ ${sinReconocer.length} tienda(s) no están en el catálogo de la app — se cargan tal como vienen en tu archivo (no tienes que hacer nada). Toca aquí solo si quieres ligar alguna a una tienda del catálogo.</summary>
+    <p style="font-size:11.5px; color:var(--ink-soft); margin:6px 0 6px;">Opcional: si no eliges nada, se cargan con el nombre y la cadena del archivo.</p>
     ${sinReconocer.map(([sk,t])=>`<div style="display:flex; gap:6px; align-items:center; margin-bottom:4px; flex-wrap:wrap;">
       <span style="font-size:12px; min-width:210px;">${pcEsc(t.tienda||'(sin nombre)')} <span style="color:var(--ink-soft);">· ${pcEsc(t.cadena)} ${t.det?('· #'+pcEsc(t.det)):''}</span></span>
       <input type="text" list="dlTodasTiendas" placeholder="Buscar tienda del catálogo…" data-sk="${pcEsc(sk)}" onchange="impElegirTienda(this)" style="flex:1; min-width:200px; font-size:12px; padding:4px 6px;">
-    </div>`).join('')}` : '';
+    </div>`).join('')}</details>` : '';
   const body = document.getElementById('modalBody');
   body.classList.add('modal-wide');
   body.innerHTML = `<button class="close-x" onclick="closeModal()">✕</button>
