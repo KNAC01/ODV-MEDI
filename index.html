@@ -8797,9 +8797,12 @@ function calEspecialHtml(a, ICONO_ESPECIAL){
   return `<div class="cal-card cal-futuro" style="background:#f3efe2;"><b>${etiqueta}</b><br><span style="color:var(--ink-soft);">${pcEsc(nombreCorto(a.nombre))}</span></div>`;
 }
 function calCardsDia(dateISO, ctx){
-  const visitas = ctx.plan.filter(a=>a.fecha===dateISO).map(a=>{
+  const _pd = ctx.plan.filter(a=>a.fecha===dateISO).slice().sort((x,y)=> String(x.nombre).localeCompare(String(y.nombre)) || codOrden(x.cod)-codOrden(y.cod));
+  const _puedeCod = (typeof IMP_PERFILES!=='undefined') && currentUser && IMP_PERFILES.includes(currentUser.perfil) && !fechaBloqueada(dateISO);
+  const visitas = _pd.map(a=>{
     const e = calEstadoVisita(a, dateISO, ctx);
-    return `<div class="cal-card ${e.cls}"><b>${e.icono} ${pcEsc(nombreCorto(a.nombre))}</b><div style="display:flex; align-items:center; gap:6px; margin:3px 0;">${logoCadenaHtml(a.cadena, 24)}<span style="font-weight:600;">${pcEsc(a.tienda)}</span></div><span style="color:var(--ink-soft);">${pcEsc(a.cadena||'')} · ${e.texto}</span></div>`;
+    const selCod = _puedeCod ? `<select onclick="event.stopPropagation()" onchange="updRutaCod('${a.id}',this.value)" title="Código de visita" style="font-size:10.5px; padding:1px 2px; margin-top:3px; border:1px solid var(--line); border-radius:6px;"><option value="">código…</option>${CODIGOS_VISITA.map(c=>`<option value="${c}" ${a.cod===c?'selected':''}>${c}</option>`).join('')}</select>` : '';
+    return `<div class="cal-card ${e.cls}"><b>${e.icono} ${codChip(a.cod)}${pcEsc(nombreCorto(a.nombre))}</b><div style="display:flex; align-items:center; gap:6px; margin:3px 0;">${logoCadenaHtml(a.cadena, 24)}<span style="font-weight:600;">${pcEsc(a.tienda)}</span></div>${selCod}<span style="color:var(--ink-soft);">${pcEsc(a.cadena||'')} · ${e.texto}</span></div>`;
   }).join('');
   const esp = ctx.especiales.filter(a=>a.fecha===dateISO).map(a=>calEspecialHtml(a, ctx.ICONO_ESPECIAL)).join('');
   return (visitas + esp) || `<div style="font-size:11px; color:var(--ink-soft); text-align:center; margin-top:16px;">Sin ruta este día</div>`;
@@ -8842,7 +8845,7 @@ function renderCalMes(ctx){
       <div style="display:flex; gap:2px; flex-wrap:wrap; justify-content:center;">${badge(cnt.ok,'#2e8b57')}${badge(cnt.no,'#c0392b')}${badge(cnt.hoy,'#e0a800')}${badge(cnt.prox,'#1d4ed8')}${badge(nEsp,'#8a7f5a')}</div>
     </div>`;
   }
-  html += `</div><div style="font-size:11px; color:var(--ink-soft); margin-top:6px;"><span style="color:#2e8b57;">●</span> realizada · <span style="color:#c0392b;">●</span> no realizada · <span style="color:#e0a800;">●</span> hoy · <span style="color:#1d4ed8;">●</span> próxima · <span style="color:#8a7f5a;">●</span> descanso / vacaciones / home office</div>`;
+  html += `</div><div style="font-size:11px; color:var(--ink-soft); margin-top:6px;">${codChip('P1')}promotoría (P1–P6) · ${codChip('D1')}degustación (D1–D3, incluye promotoría)<br><span style="color:#2e8b57;">●</span> realizada · <span style="color:#c0392b;">●</span> no realizada · <span style="color:#e0a800;">●</span> hoy · <span style="color:#1d4ed8;">●</span> próxima · <span style="color:#8a7f5a;">●</span> descanso / vacaciones / home office</div>`;
   mesBox.innerHTML = html;
   const dsel = new Date(calDiaSel+'T00:00:00');
   detBox.innerHTML = `<h3 style="margin:14px 0 8px; font-size:14px; color:var(--brand-dark);">${diaNombreDe(dsel)} ${fmtDateLabel(dsel)}</h3><div style="display:flex; flex-direction:column; gap:8px;">${calCardsDia(calDiaSel, ctx)}</div>`;
@@ -13260,6 +13263,7 @@ function codRol(c){ c=codNorm(c); return c ? (c[0]==='D'?'Degustación':'Promoto
 function codOrden(c){ c=codNorm(c); return c ? (c[0]==='P'?0:100)+(+c.slice(1)) : 500; }
 function codTexto(c){ c=codNorm(c); return c ? (c[0]==='D'?'Degustación ':'Promotoría ')+c.slice(1) : ''; }
 function codSugerencia(c){ c=codNorm(c); if(!c) return ''; return c[0]==='D' ? `${c} · Degustación ${c.slice(1)} (incluye promotoría)` : `${c} · Promotoría ${c.slice(1)}`; }
+function codChip(c){ c=codNorm(c); if(!c) return ''; const bg = c[0]==='D' ? '#8a7d12' : '#7b4f94'; return `<span title="${codTexto(c)}" style="display:inline-block; background:${bg}; color:#fff; font-weight:800; font-size:11px; line-height:16px; border-radius:6px; padding:0 6px; margin-right:4px; vertical-align:middle; letter-spacing:.02em;">${c}</span>`; }
 function ordenarVisitasDia(arr){ return arr.map((a,i)=>[a,i]).sort((x,y)=> (x[0].fecha||'').localeCompare(y[0].fecha||'') || codOrden(x[0].cod)-codOrden(y[0].cod) || x[1]-y[1]).map(x=>x[0]); }
 
 /* Inicio de la "semana de campo" (viernes a jueves) que contiene la fecha d — se usa para Calendario,
@@ -13516,6 +13520,7 @@ function updRutaCod(id, cod){
   else { arr[idx].cod=cod; arr[idx].rol=codRol(cod); }
   saveRutas(arr);
   renderRuta();
+  try{ renderCalendario(); }catch(e){}
 }
 /* Un clic en una tienda "sugerida" (de la asignación de rutas del mes, ej. Adignación tiendas septiembre.xlsx)
    llena cadena + tienda de un solo golpe — para no tener que ir cadena por cadena, tienda por tienda. */
@@ -15432,8 +15437,8 @@ function renderHubInicio(){
   const tituloHoy = (!ci && nHoy>=1) ? `${nHoy} ${nHoy===1?'tienda':'tiendas'} hoy` : 'Tu tienda de hoy';
   if(t){
     const st = hubStats(t);
-    const listaHoy = (!ci && nHoy>=2) ? `<small style="white-space:normal;">${ths.map((x,i)=>`${i+1}. ${x.cod?x.cod+' · ':''}${hubEsc(x.tienda)}`).join('<br>')}</small>` : '';
-    tarjeta = `<button class="h-tdark" onclick="hubIr('ejecutar')"><div class="h-logo">${(t.cadena||t.tienda||'').slice(0,2).toUpperCase()}</div><div><b>${(!ci && nHoy>=2)?'Empiezas en '+hubEsc(t.tienda):hubEsc(t.tienda)}</b><small>${ci?'Ya estás en tienda · toca para continuar':(t.cod?codSugerencia(t.cod)+' · ':'')+'Toca para ver tu plan de hoy'}</small>${listaHoy}${st.cuota!=null?`<small>★ Cuota ${st.cuota}%</small>`:''}</div><span class="h-go">›</span></button>`;
+    const listaHoy = (!ci && nHoy>=2) ? `<small style="white-space:normal;">${ths.map((x,i)=>`${i+1}. ${codChip(x.cod)}${hubEsc(x.tienda)}`).join('<br>')}</small>` : '';
+    tarjeta = `<button class="h-tdark" onclick="hubIr('ejecutar')"><div class="h-logo">${(t.cadena||t.tienda||'').slice(0,2).toUpperCase()}</div><div><b>${(!ci && nHoy>=2)?'Empiezas en '+hubEsc(t.tienda):hubEsc(t.tienda)}</b><small>${ci?'Ya estás en tienda · toca para continuar':(t.cod?codChip(t.cod)+codTexto(t.cod)+(t.cod[0]==='D'?' (incluye promotoría) · ':' · '):'')+'Toca para ver tu plan de hoy'}</small>${listaHoy}${st.cuota!=null?`<small>★ Cuota ${st.cuota}%</small>`:''}</div><span class="h-go">›</span></button>`;
   } else {
     tarjeta = `<button class="h-tdark" onclick="hubIr('ejecutar')"><div class="h-logo">—</div><div><b>Sin tienda asignada hoy</b><small>Toca para ver más opciones</small></div><span class="h-go">›</span></button>`;
   }
@@ -15625,8 +15630,8 @@ function _renderHubEjecutar(){
     } else {
       const st = hubStats(l[0]);
       const pg = (lb, v)=> v==null ? `<div class="h-pg"><div class="l"><span>${lb}</span><span>—</span></div></div>` : `<div class="h-pg"><div class="l"><span>${lb}</span><span>${v}%</span></div><div class="b"><i style="width:${Math.min(100,v)}%"></i></div></div>`;
-      card.innerHTML = `<div class="h-tp"><div class="h-logo" id="hubTpLogo">${(l[0].cadena||'').slice(0,2).toUpperCase()}</div><div><b id="hubTpNom">${l[0].tienda}</b><small id="hubTpSub">${l.length>1?l.length+' tiendas hoy':'Tu tienda de hoy'} · ${l[0].cadena||''}</small></div></div>`
-        + `<div id="hubTpSug" style="font-size:12px; font-weight:700; color:var(--brand-dark); margin:6px 0 2px;">${l[0].cod?'Sugerencia de visita: '+hubEsc(codSugerencia(l[0].cod)):''}</div>`
+      card.innerHTML = `<div class="h-tp"><div class="h-logo" id="hubTpLogo">${(l[0].cadena||'').slice(0,2).toUpperCase()}</div><div><b id="hubTpNom">${codChip(l[0].cod)}${l[0].tienda}</b><small id="hubTpSub">${l.length>1?l.length+' tiendas hoy':'Tu tienda de hoy'} · ${l[0].cadena||''}</small></div></div>`
+        + `<div id="hubTpSug" style="font-size:12px; font-weight:700; color:var(--brand-dark); margin:6px 0 2px;">${l[0].cod?'Sugerencia de visita: '+codChip(l[0].cod)+hubEsc(codSugerencia(l[0].cod).replace(/^[PD]\d+ · /,'')):''}</div>`
         + (l.length>1 ? `<select id="hubTiendaSel" onchange="hubCambiaTienda()">${l.map((x,i)=>`<option value="${i}">${i+1}. ${x.cod?x.cod+' · ':''}${x.tienda}</option>`).join('')}</select>` : '')
         + `<div id="hubPct">${pg('Escalón sueldo', st.escalon)}${pg('Cobertura de cuota', st.cuota)}${pg('Distribución', st.dist)}</div>`;
     }
@@ -15657,9 +15662,9 @@ function hubCambiaTienda(){
   const sel = document.getElementById('hubTiendaSel'); const l = window._hubTiendasHoy||[]; const t = l[+sel.value]; if(!t) return;
   const st = hubStats(t);
   const _e=(id,h)=>{ const x=document.getElementById(id); if(x) x.innerHTML=h; };
-  _e('hubTpLogo',(t.cadena||'').slice(0,2).toUpperCase()); _e('hubTpNom',t.tienda);
+  _e('hubTpLogo',(t.cadena||'').slice(0,2).toUpperCase()); _e('hubTpNom',codChip(t.cod)+t.tienda);
   _e('hubTpSub',`${l.length} tiendas hoy · ${t.cadena||''}`);
-  _e('hubTpSug', t.cod ? 'Sugerencia de visita: '+hubEsc(codSugerencia(t.cod)) : '');
+  _e('hubTpSug', t.cod ? 'Sugerencia de visita: '+codChip(t.cod)+hubEsc(codSugerencia(t.cod).replace(/^[PD]\d+ · /,'')) : '');
   const pg = (lb, v)=> v==null ? `<div class="h-pg"><div class="l"><span>${lb}</span><span>—</span></div></div>` : `<div class="h-pg"><div class="l"><span>${lb}</span><span>${v}%</span></div><div class="b"><i style="width:${Math.min(100,v)}%"></i></div></div>`;
   document.getElementById('hubPct').innerHTML = pg('Escalón sueldo', st.escalon)+pg('Cobertura de cuota', st.cuota)+pg('Distribución', st.dist);
 }
