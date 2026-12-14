@@ -13359,14 +13359,54 @@ function cancelarEdicionSemana(){
   toast('Se descartaron los cambios — la semana vuelve a como estaba guardada.');
   renderRuta();
 }
+/* v204 — "Borrar" en Asignación de ruta: eliges persona y fechas (por defecto: todas las personas y la vista actual). */
+function _brRango(){
+  const g=id=>(document.getElementById(id)||{}).value||'';
+  const per=g('brPersona'), d=g('brDesde'), h=g('brHasta');
+  const vis=new Set(equipoVisibleParaMi().map(u=>u.usuario));
+  const todas=getRutas();
+  const sel=todas.filter(a=> a.fecha>=d && a.fecha<=h && vis.has(a.usuario) && (per==='*' || a.usuario===per));
+  const borrables=sel.filter(a=>!fechaBloqueada(a.fecha));
+  return {d,h,per,todas,sel,borrables,bloq:sel.length-borrables.length};
+}
+function brActualizar(){
+  const r=_brRango(), el=document.getElementById('brCuenta'); if(!el) return;
+  el.innerHTML = `Se borrarán <b style="color:var(--bad);">${r.borrables.length}</b> registro(s) de ruta`+(r.bloq?` · <span style="color:var(--ink-soft);">${r.bloq} en semanas ya guardadas 🔒 se respetan (usa "✏️ Editar" para liberarlas)</span>`:'');
+}
 function borrarTodaLaSemana(){
   const {startISO, endISO} = visibleDateRange();
-  if(fechaBloqueada(startISO)){ toast('Esta semana ya está guardada. Da clic en "✏️ Editar" para poder borrarla.'); return; }
-  if(!confirm(`¿Borrar TODAS las asignaciones de esta vista (${document.getElementById('rutaWeekLabel').textContent})? Esto no se puede deshacer.`)) return;
-  const otras = getRutas().filter(a=> !(a.fecha>=startISO && a.fecha<=endISO));
-  saveRutas(otras);
-  toast('Se borró toda la vista.');
-  renderRuta();
+  const vis=equipoVisibleParaMi();
+  const conRuta=new Set(getRutas().map(a=>a.usuario));
+  const opts=vis.filter(u=>conRuta.has(u.usuario)).sort((x,y)=>x.nombre.localeCompare(y.nombre)).map(u=>`<option value="${u.usuario}">${pcEsc(nombreCorto(u.nombre))} (${u.usuario})</option>`).join('');
+  const body=document.getElementById('modalBody');
+  body.innerHTML=`<button class="close-x" onclick="closeModal()">✕</button>
+    <h3>🗑️ Borrar rutas</h3>
+    <p class="d">Elige de quién y de qué fechas. Lo que quede fuera se conserva.</p>
+    <div class="form-grid">
+      <div class="field full"><label>Persona</label><select id="brPersona" onchange="brActualizar()"><option value="*">Todas las personas</option>${opts}</select></div>
+      <div class="field"><label>Desde</label><input type="date" id="brDesde" value="${startISO}" onchange="brActualizar()"></div>
+      <div class="field"><label>Hasta</label><input type="date" id="brHasta" value="${endISO}" onchange="brActualizar()"></div>
+    </div>
+    <div style="display:flex; gap:6px; flex-wrap:wrap; margin:6px 0;">
+      <button type="button" class="btn btn-ghost" style="font-size:11px;" onclick="document.getElementById('brDesde').value='${startISO}';document.getElementById('brHasta').value='${endISO}';brActualizar()">Esta vista</button>
+      <button type="button" class="btn btn-ghost" style="font-size:11px;" onclick="document.getElementById('brDesde').value='${isoDate(new Date(Date.now()+86400000))}';document.getElementById('brHasta').value='${new Date().getFullYear()}-12-31';brActualizar()">Mañana al 31 dic</button>
+    </div>
+    <p id="brCuenta" style="font-size:13px; margin:8px 0;"></p>
+    <p style="font-size:11.5px; color:var(--bad); margin:0 0 8px;">⚠️ No se puede deshacer.</p>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Cancelar</button><button class="btn btn-brand" style="background:var(--bad); border-color:var(--bad);" onclick="brConfirmar()">Borrar</button></div>`;
+  document.getElementById('modalBg').classList.add('open');
+  brActualizar();
+}
+async function brConfirmar(){
+  const r=_brRango();
+  if(!r.d||!r.h||r.d>r.h){ toast('Revisa las fechas.'); return; }
+  if(!r.borrables.length){ toast('No hay rutas que borrar con ese filtro.'); return; }
+  const ids=new Set(r.borrables.map(a=>a.id));
+  const quedan=r.todas.filter(a=>!ids.has(a.id));
+  closeModal();
+  try{ await saveRutas(quedan); }catch(e){}
+  toast(`Se borraron ${r.borrables.length} registro(s) de ruta.`);
+  renderRuta(); try{ renderCalendario(); }catch(e){}
 }
 
 function visibleDateRange(){
