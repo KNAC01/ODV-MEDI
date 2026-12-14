@@ -2796,6 +2796,26 @@ function borrarDeColeccion(coleccion, id){
   }
 }
 
+/* v205 — escritura a Firestore en LOTES (de 300 en 300, uno tras otro). Antes, "Reenviar rutas" y los guardados grandes
+   lanzaban miles de escrituras al mismo tiempo (2,344 a la vez) y Firestore 10.14.1 tronaba con
+   "INTERNAL ASSERTION FAILED: Unexpected state". Con lotes ya no se satura. */
+async function escribirLotesFirestore(col, ups, dels){
+  const R = {fUp:[], fDel:[], error:''};
+  const ops = [...ups.map(d=>({t:'s',d})), ...dels.map(d=>({t:'d',d}))];
+  for(let i=0; i<ops.length; i+=300){
+    const chunk = ops.slice(i, i+300);
+    try{
+      const b = db.batch();
+      chunk.forEach(o=>{ const ref = db.collection(col).doc(String(o.d.id)); if(o.t==='s') b.set(ref, o.d, {merge:true}); else b.delete(ref); });
+      await b.commit();
+    }catch(e){
+      R.error = (e && e.message) || String(e);
+      chunk.forEach(o=>(o.t==='s'?R.fUp:R.fDel).push(o.d));
+    }
+    await new Promise(r=>setTimeout(r, 80));
+  }
+  return R;
+}
 function crearColeccionSincronizada(nombreColeccion, storageKey, alRefrescar, consultaFn){
   const estado = { cache: JSON.parse(localStorage.getItem(storageKey) || '[]'), iniciado:false };
   function get(){ return JSON.parse(JSON.stringify(estado.cache)); }
@@ -2814,6 +2834,21 @@ function crearColeccionSincronizada(nombreColeccion, storageKey, alRefrescar, co
     // esté fallando o tronando en ese momento (ver nota junto a subirAColeccion más arriba).
     estado.cache = arrNuevo;
     guardarLocalStorageSeguro(storageKey, arrNuevo);
+    if(nombreColeccion==='rutas' && db){
+      const ups = arrNuevo.filter(d=>d && d.id && previoPorId.get(d.id)!==JSON.stringify(d));
+      const dels = cacheAnterior.filter(d=>d && d.id && !idsNuevos.has(d.id));
+      if(ups.length+dels.length > 20){
+        return escribirLotesFirestore(nombreColeccion, ups, dels).then(R=>{
+          if(R.fDel.length){
+            R.fDel.forEach(d=>{ if(!estado.cache.some(x=>x.id===d.id)) estado.cache.push(d); });
+            guardarLocalStorageSeguro(storageKey, estado.cache);
+            if(alRefrescar) alRefrescar();
+          }
+          const f = R.fUp.length + R.fDel.length;
+          return { ok:f===0, total:ups.length+dels.length, fallidos:f, error:R.error };
+        });
+      }
+    }
     const operaciones = [];
     arrNuevo.forEach(d=>{
       if(!d || !d.id) return;
@@ -14121,11 +14156,11 @@ async function reenviarRutasNube(){
   if(!IMP_PERFILES.includes(currentUser.perfil)){ toast('Esta opción es solo para Supervisor, Coordinador y Admin.'); return; }
   const arr = getRutas().filter(a=>a && a.id);
   if(!arr.length){ toast('No hay rutas guardadas en este dispositivo.'); return; }
-  toast(`☁️ Subiendo ${arr.length} registro(s) de ruta a la nube…`, 4000);
-  const resultados = await Promise.all(arr.map(d=>subirAColeccion('rutas', d)));
-  const malos = resultados.filter(r=>!(r && r.ok));
+  toast(`☁️ Subiendo ${arr.length} registro(s) de ruta a la nube por lotes… no cierres la app`, 6000);
+  const R = await escribirLotesFirestore('rutas', arr, []);
+  const malos = R.fUp;
   if(malos.length){
-    const motivo = (malos.find(r=>r && r.error)||{}).error || 'sin detalle';
+    const motivo = R.error || 'sin detalle';
     toast(`No se pudieron subir ${malos.length} de ${arr.length}. Motivo: ${motivo}. Revisa tu internet o los permisos de la nube.`, 12000);
   } else {
     toast(`✓ Listo: ${arr.length} registro(s) de ruta ya están en la nube. El equipo los ve al abrir o refrescar su app.`, 8000);
