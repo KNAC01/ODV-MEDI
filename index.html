@@ -5610,7 +5610,7 @@ function getCheckin(){
 function setCheckin(v){ v ? localStorage.setItem(CHECKIN_KEY, JSON.stringify(v)) : localStorage.removeItem(CHECKIN_KEY); }
 function misTiendasHoy(){
   const hoy = todayISO();
-  return ordenarVisitasDia(getRutas().filter(a => a.usuario===currentUser.usuario && a.tipo==='visita' && a.tienda && a.fecha>=hoy)).slice(0,30);
+  return ordenarVisitasDia(autoCodigos(getRutas().filter(a => a.usuario===currentUser.usuario && a.tipo==='visita' && a.tienda))).filter(a=>a.fecha>=hoy).slice(0,30);
 }
 function updatePrioridadesBadge(){
   const badge = document.getElementById('prioridadesBadge');
@@ -8726,6 +8726,7 @@ function renderCalendario(){
   if(fCadena) plan = plan.filter(a=>a.cadena===fCadena);
   if(fSupervisor) plan = plan.filter(a=> mismaPersona(supervisorDePersona(a.nombre), fSupervisor));
   if(fCluster) plan = plan.filter(a=>{ const s = storeInfo(a.cadena, a.tienda); return s && s.cluster===fCluster; });
+  { const _ac = new Map(autoCodigos(getRutas().filter(a=>a.tipo==='visita' && a.tienda)).map(a=>[a.id,a.cod])); plan = plan.map(a=> a.cod ? a : Object.assign({},a,{cod:_ac.get(a.id)||''})); }
   try{ cumpAsegurarNube(isoDate(start), isoDate(end)); }catch(e){}   /* v176 */
   const capturas = cumpCapturasTodas();
   const realSet = new Set(capturas.filter(c=>c.tienda && c.fecha_registro).map(c=> c.usuario+'|'+fechaLocal(c.fecha_registro)+'|'+c.tienda));
@@ -13264,6 +13265,21 @@ function codOrden(c){ c=codNorm(c); return c ? (c[0]==='P'?0:100)+(+c.slice(1)) 
 function codTexto(c){ c=codNorm(c); return c ? (c[0]==='D'?'Degustación ':'Promotoría ')+c.slice(1) : ''; }
 function codSugerencia(c){ c=codNorm(c); if(!c) return ''; return c[0]==='D' ? `${c} · Degustación ${c.slice(1)} (incluye promotoría)` : `${c} · Promotoría ${c.slice(1)}`; }
 function codChip(c){ c=codNorm(c); if(!c) return ''; const bg = c[0]==='D' ? '#8a7d12' : '#7b4f94'; return `<span title="${codTexto(c)}" style="display:inline-block; background:${bg}; color:#fff; font-weight:800; font-size:11px; line-height:16px; border-radius:6px; padding:0 6px; margin-right:4px; vertical-align:middle; letter-spacing:.02em;">${c}</span>`; }
+/* v201 — si una visita no trae código (rutas anteriores), se calcula con su rol y su orden del día: dos Degustación = D1, D2; promotoría = P1, P2… */
+function autoCodigos(arr){
+  const grp={}; arr.forEach(a=>{ if(a.tipo!=='visita') return; const k=a.usuario+'|'+a.fecha; (grp[k]=grp[k]||[]).push(a); });
+  const out=new Map();
+  Object.values(grp).forEach(l=>{
+    const used=new Set(l.map(a=>codNorm(a.cod)).filter(Boolean)); const cnt={P:0,D:0};
+    l.forEach(a=>{
+      if(codNorm(a.cod)) return;
+      let rol=a.rol; if(!rol){ const u=(APP_DATA&&APP_DATA.equipo||[]).find(x=>x.usuario===a.usuario); rol=u?rolSugeridoParaUsuario(u):''; }
+      const L = rol==='Degustación'?'D':rol==='Promotoría'?'P':''; if(!L) return;
+      do{ cnt[L]++; }while(used.has(L+cnt[L])); used.add(L+cnt[L]); out.set(a,L+cnt[L]);
+    });
+  });
+  return arr.map(a=> out.has(a) ? Object.assign({},a,{cod:out.get(a),codAuto:true}) : a);
+}
 function ordenarVisitasDia(arr){ return arr.map((a,i)=>[a,i]).sort((x,y)=> (x[0].fecha||'').localeCompare(y[0].fecha||'') || codOrden(x[0].cod)-codOrden(y[0].cod) || x[1]-y[1]).map(x=>x[0]); }
 
 /* Inicio de la "semana de campo" (viernes a jueves) que contiene la fecha d — se usa para Calendario,
@@ -15437,7 +15453,7 @@ function renderHubInicio(){
   const tituloHoy = (!ci && nHoy>=1) ? `${nHoy} ${nHoy===1?'tienda':'tiendas'} hoy` : 'Tu tienda de hoy';
   if(t){
     const st = hubStats(t);
-    const listaHoy = (!ci && nHoy>=2) ? `<small style="white-space:normal;">${ths.map((x,i)=>`${i+1}. ${codChip(x.cod)}${hubEsc(x.tienda)}`).join('<br>')}</small>` : '';
+    const listaHoy = (!ci && nHoy>=2) ? `<small style="white-space:normal;">${ths.map((x,i)=>`${x.cod?codChip(x.cod):(i+1)+'. '}${hubEsc(x.tienda)}`).join('<br>')}</small>` : '';
     tarjeta = `<button class="h-tdark" onclick="hubIr('ejecutar')"><div class="h-logo">${(t.cadena||t.tienda||'').slice(0,2).toUpperCase()}</div><div><b>${(!ci && nHoy>=2)?'Empiezas en '+hubEsc(t.tienda):hubEsc(t.tienda)}</b><small>${ci?'Ya estás en tienda · toca para continuar':(t.cod?codChip(t.cod)+codTexto(t.cod)+(t.cod[0]==='D'?' (incluye promotoría) · ':' · '):'')+'Toca para ver tu plan de hoy'}</small>${listaHoy}${st.cuota!=null?`<small>★ Cuota ${st.cuota}%</small>`:''}</div><span class="h-go">›</span></button>`;
   } else {
     tarjeta = `<button class="h-tdark" onclick="hubIr('ejecutar')"><div class="h-logo">—</div><div><b>Sin tienda asignada hoy</b><small>Toca para ver más opciones</small></div><span class="h-go">›</span></button>`;
@@ -15632,7 +15648,7 @@ function _renderHubEjecutar(){
       const pg = (lb, v)=> v==null ? `<div class="h-pg"><div class="l"><span>${lb}</span><span>—</span></div></div>` : `<div class="h-pg"><div class="l"><span>${lb}</span><span>${v}%</span></div><div class="b"><i style="width:${Math.min(100,v)}%"></i></div></div>`;
       card.innerHTML = `<div class="h-tp"><div class="h-logo" id="hubTpLogo">${(l[0].cadena||'').slice(0,2).toUpperCase()}</div><div><b id="hubTpNom">${codChip(l[0].cod)}${l[0].tienda}</b><small id="hubTpSub">${l.length>1?l.length+' tiendas hoy':'Tu tienda de hoy'} · ${l[0].cadena||''}</small></div></div>`
         + `<div id="hubTpSug" style="font-size:12px; font-weight:700; color:var(--brand-dark); margin:6px 0 2px;">${l[0].cod?'Sugerencia de visita: '+codChip(l[0].cod)+hubEsc(codSugerencia(l[0].cod).replace(/^[PD]\d+ · /,'')):''}</div>`
-        + (l.length>1 ? `<select id="hubTiendaSel" onchange="hubCambiaTienda()">${l.map((x,i)=>`<option value="${i}">${i+1}. ${x.cod?x.cod+' · ':''}${x.tienda}</option>`).join('')}</select>` : '')
+        + (l.length>1 ? `<select id="hubTiendaSel" onchange="hubCambiaTienda()">${l.map((x,i)=>`<option value="${i}">${x.cod?x.cod:(i+1)+'.'} · ${x.tienda}</option>`).join('')}</select>` : '')
         + `<div id="hubPct">${pg('Escalón sueldo', st.escalon)}${pg('Cobertura de cuota', st.cuota)}${pg('Distribución', st.dist)}</div>`;
     }
     /* plan de hoy */
