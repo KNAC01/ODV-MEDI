@@ -5657,10 +5657,18 @@ function getCheckin(){
   return ci;
 }
 function setCheckin(v){ v ? localStorage.setItem(CHECKIN_KEY, JSON.stringify(v)) : localStorage.removeItem(CHECKIN_KEY); }
-function misTiendasHoy(){
-  const hoy = todayISO();
-  return ordenarVisitasDia(autoCodigos(getRutas().filter(a => a.usuario===currentUser.usuario && a.tipo==='visita' && a.tienda))).filter(a=>a.fecha>=hoy).slice(0,30);
+/* v208: tiendas de hoy ya cerradas (check-out registrado hoy) para no volver a ofrecerlas */
+function tiendasHechasHoy(){
+  const hoy = todayISO(); const u = currentUser && currentUser.usuario;
+  return new Set(getCapturas().filter(c=>c.usuario===u && c.tipo==='salida_tienda' && c.fecha_registro && fechaLocal(c.fecha_registro)===hoy).map(c=>c.tienda));
 }
+function misTiendasHoy(incluirHechas){
+  const hoy = todayISO();
+  let l = ordenarVisitasDia(autoCodigos(getRutas().filter(a => a.usuario===currentUser.usuario && a.tipo==='visita' && a.tienda))).filter(a=>a.fecha>=hoy);
+  if(!incluirHechas){ const h = tiendasHechasHoy(); l = l.filter(a=>!(a.fecha===hoy && h.has(a.tienda))); }
+  return l.slice(0,30);
+}
+function hubRutaCompleta(){ const hoy = todayISO(); return !hubTiendasHoy().length && misTiendasHoy(true).filter(a=>a.fecha===hoy).length>0; }
 function updatePrioridadesBadge(){
   const badge = document.getElementById('prioridadesBadge');
   const tile = document.getElementById('tilePrioridades');
@@ -5716,7 +5724,7 @@ function renderCheckinBar(){
       <button class="btn btn-brand" onclick="hacerCheckin()">Check-in</button>
     </div>`;
   } else {
-    html += `<div class="checkin-empty"><span style="font-size:13px; color:var(--ink-soft);">No tienes tiendas asignadas para hoy en tu ruta.</span></div>`;
+    html += `<div class="checkin-empty"><span style="font-size:13px; color:var(--ink-soft);">${misTiendasHoy(true).some(a=>a.fecha===todayISO()) ? 'Ya cerraste todas las tiendas de tu ruta de hoy ✅' : 'No tienes tiendas asignadas para hoy en tu ruta.'}</span></div>`;
   }
   html += `<div class="checkin-empty" style="margin-top:8px; border-top:1px dashed var(--line); padding-top:10px;">
     <span style="font-size:12.5px; color:var(--ink-soft);">¿Vas a una tienda fuera de tu ruta de hoy (cambio, cobertura, vacaciones de alguien más, etc.)?</span>
@@ -5748,9 +5756,9 @@ function hacerCheckinOtraTienda(){
   const match = resolverTiendaEscrita('checkinOtraSelect');
   if(!match){ toast('Escribe el nombre de tu tienda y elígela de la lista que aparece.'); return; }
   const tienda = match.tienda, cadena = match.cadena;
-  const enRuta = misTiendasHoy().some(o=>o.tienda===tienda);
+  const enRuta = misTiendasHoy(true).some(o=>o.tienda===tienda);
   if(enRuta){
-    const o = misTiendasHoy().find(x=>x.tienda===tienda);
+    const o = misTiendasHoy(true).find(x=>x.tienda===tienda);
     abrirCheckinConFoto(tienda, cadena, o ? o.rol : '');
     return;
   }
@@ -6007,6 +6015,13 @@ function tiendasParaSelect(){
 /* Resuelve el texto escrito en un buscador de tienda (formato "TIENDA — CADENA", tal como lo
    deja mostrarSugerenciasTienda() al elegir de la lista) contra el catálogo real de tiendas —
    así el buscador por palabra clave guarda exactamente {tienda,cadena}, igual que antes con el <select>. */
+/* v207 — catálogo + tiendas que vienen en las rutas aunque aún no estén dadas de alta en el catálogo (ej. SC BALBUENA) */
+function tiendasBuscables(){
+  const base = APP_DATA.stores.slice();
+  const vistos = new Set(base.map(s=>s.cadena+'|'+s.tienda));
+  try{ getRutas().forEach(a=>{ if(a && a.tipo==='visita' && a.tienda){ const k=(a.cadena||'')+'|'+a.tienda; if(!vistos.has(k)){ vistos.add(k); base.push({tienda:a.tienda, cadena:a.cadena||'SIN CADENA', _deRuta:true}); } } }); }catch(e){}
+  return base;
+}
 function resolverTiendaEscrita(inputId){
   const el = document.getElementById(inputId);
   const val = el ? el.value.trim() : '';
@@ -6015,11 +6030,11 @@ function resolverTiendaEscrita(inputId){
   if(partes.length >= 2){
     const cadena = partes[partes.length-1];
     const tienda = partes.slice(0,-1).join(' — ');
-    const m = APP_DATA.stores.find(s=>s.tienda===tienda && s.cadena===cadena);
+    const m = tiendasBuscables().find(s=>s.tienda===tienda && s.cadena===cadena);
     if(m) return m;
   }
   // por si pegaron/escribieron solo el nombre de la tienda, sin "— CADENA"
-  return APP_DATA.stores.find(s=>s.tienda.toLowerCase()===val.toLowerCase()) || null;
+  return tiendasBuscables().find(s=>s.tienda.toLowerCase()===val.toLowerCase()) || null;
 }
 /* ---------- Buscador de tiendas con lista desplegable PROPIA ----------
    Antes usábamos <input list="..."> (datalist nativo): en varios celulares eso se ve como una
@@ -6040,7 +6055,7 @@ function mostrarSugerenciasTienda(input){
   const dd = _buscadorTiendaDiv();
   const q = _normBusca(input.value);
   const terminos = q.split(' ').filter(Boolean);
-  const todas = [...APP_DATA.stores].sort((a,b)=>a.tienda.localeCompare(b.tienda));
+  const todas = tiendasBuscables().sort((a,b)=>a.tienda.localeCompare(b.tienda));
   // cada palabra escrita debe aparecer en algún lado (tienda o cadena), sin importar el orden —
   // así "walmart narvarte" encuentra "WE NARVARTE (WALMART)" aunque el nombre no las traiga en ese orden.
   const filtradas = terminos.length ? todas.filter(s => { const hay = _normBusca(s.tienda+' '+s.cadena), hay2 = hay.replace(/ /g,''); return terminos.every(t=>hay.includes(t) || hay2.includes(t)); }) : todas;
@@ -15549,7 +15564,7 @@ function renderHubInicio(){
     const listaHoy = (!ci && nHoy>=2) ? `<small style="white-space:normal;">${ths.map((x,i)=>`${x.cod?codChip(x.cod):(i+1)+'. '}${hubEsc(x.tienda)}`).join('<br>')}</small>` : '';
     tarjeta = `<button class="h-tdark" onclick="hubIr('ejecutar')"><div class="h-logo">${(t.cadena||t.tienda||'').slice(0,2).toUpperCase()}</div><div><b>${(!ci && nHoy>=2)?'Empiezas en '+hubEsc(t.tienda):hubEsc(t.tienda)}</b><small>${ci?'Ya estás en tienda · toca para continuar':(t.cod?codChip(t.cod)+codTexto(t.cod)+(t.cod[0]==='D'?' (incluye promotoría) · ':' · '):'')+'Toca para ver tu plan de hoy'}</small>${listaHoy}${st.cuota!=null?`<small>★ Cuota ${st.cuota}%</small>`:''}</div><span class="h-go">›</span></button>`;
   } else {
-    tarjeta = `<button class="h-tdark" onclick="hubIr('ejecutar')"><div class="h-logo">—</div><div><b>Sin tienda asignada hoy</b><small>Toca para ver más opciones</small></div><span class="h-go">›</span></button>`;
+    tarjeta = hubRutaCompleta() ? `<button class="h-tdark" onclick="hubIr('ejecutar')"><div class="h-logo">✓</div><div><b>Ruta de hoy completada</b><small>Cubriste todas tus tiendas · toca para ver más opciones</small></div><span class="h-go">›</span></button>` : `<button class="h-tdark" onclick="hubIr('ejecutar')"><div class="h-logo">—</div><div><b>Sin tienda asignada hoy</b><small>Toca para ver más opciones</small></div><span class="h-go">›</span></button>`;
   }
   const esEmb = currentUser.perfil==='Embajador';
   _hubNoticias = getNoticias().slice(0,10);
@@ -15667,7 +15682,7 @@ function hubOtraCheckin(){
   try{ ocultarSugerenciasTienda(); }catch(e){}
   const m = resolverTiendaEscrita('hubOtraTienda');
   if(!m){ toast('Escribe tu tienda y elígela de la lista que aparece.'); document.getElementById('hubOtraTienda').focus(); return; }
-  const enRuta = misTiendasHoy().find(o=>o.tienda===m.tienda && o.fecha===todayISO());
+  const enRuta = misTiendasHoy(true).find(o=>o.tienda===m.tienda && o.fecha===todayISO());
   const motivo = document.getElementById('hubOtraMotivo').value.trim();
   if(!enRuta && !motivo){ toast('Falta el motivo de la visita'); document.getElementById('hubOtraMotivo').focus(); return; }
   const fotos = (window._fotosMulti||{}).hubOtra || [];
@@ -15744,7 +15759,7 @@ function _renderHubEjecutar(){
     const l = hubTiendasHoy(); window._hubTiendasHoy = l;
     const card = document.getElementById('hubTiendaCard');
     if(!l.length){
-      card.innerHTML = `<div class="h-tp"><div class="h-logo">—</div><div><b>Sin tienda asignada hoy</b><small>Si vas a otra tienda o tienes una incidencia, usa el botón de abajo.</small></div></div>`;
+      card.innerHTML = hubRutaCompleta() ? `<div class="h-tp"><div class="h-logo">✓</div><div><b>Ruta de hoy completada</b><small>Ya cerraste todas tus tiendas. Si vas a otra tienda o tienes una incidencia, usa el botón de abajo.</small></div></div>` : `<div class="h-tp"><div class="h-logo">—</div><div><b>Sin tienda asignada hoy</b><small>Si vas a otra tienda o tienes una incidencia, usa el botón de abajo.</small></div></div>`;
     } else {
       const st = hubStats(l[0]);
       const pg = (lb, v)=> v==null ? `<div class="h-pg"><div class="l"><span>${lb}</span><span>—</span></div></div>` : `<div class="h-pg"><div class="l"><span>${lb}</span><span>${v}%</span></div><div class="b"><i style="width:${Math.min(100,v)}%"></i></div></div>`;
@@ -15827,7 +15842,7 @@ function hubRefrescar(){
 function hubFiesta(tienda){
   if(!hubOn()) return;
   const hoy = todayISO();
-  const ruta = misTiendasHoy().filter(a=>a.fecha===hoy);
+  const ruta = misTiendasHoy(true).filter(a=>a.fecha===hoy);
   const salidas = new Set(getCapturas().filter(c=>c.usuario===currentUser.usuario && c.tipo==='salida_tienda' && c.fecha_registro && fechaLocal(c.fecha_registro)===hoy).map(c=>c.tienda));
   const pendientes = ruta.filter(a=>!salidas.has(a.tienda));
   const FR = ['Buen trabajo','Bien hecho','Vamos bien','Así se hace','Tienda cerrada'];
