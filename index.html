@@ -3112,7 +3112,7 @@ const _eval360Sync = crearColeccionSincronizada('eval360', 'delico_odv_eval360_v
 const _noticiasSync = crearColeccionSincronizada('noticias', 'delico_odv_noticias_v1', ()=>{ if(currentUser) renderNoticias(); });
 /* v113 — menos lecturas: una Embajadora solo necesita SUS rutas (antes cada celular bajaba las ~250 rutas de todo el equipo
    cada vez que abría la app). Supervisor/Coordinador/Admin siguen viendo todo. */
-const _rutasSync = crearColeccionSincronizada('rutas', 'delico_odv_rutas_v1', ()=>{ if(currentUser){ renderRuta(); renderPreplan(); renderCalendario(); } },
+const _rutasSync = crearColeccionSincronizada('rutas', 'delico_odv_rutas_v1', ()=>{ if(currentUser){ renderRuta(); renderPreplan(); renderCalendario(); try{ if(typeof hubRefrescar==='function') hubRefrescar(); }catch(e){} try{ const av=document.querySelector('.view.active'); if(av && av.id==='view-captura') renderCheckinBar(); }catch(e){} } },
   ()=> (currentUser && currentUser.perfil==='Embajador' && db) ? db.collection('rutas').where('usuario','==',currentUser.usuario) : null);
 const _escuchaSync = crearColeccionSincronizada('delico_escucha', 'delico_odv_escucha_v1', ()=>{ if(currentUser) renderEscucha(); });
 const _pipelineAjustesSync = crearColeccionSincronizada('pipeline_ajustes', 'delico_odv_pipeline_ajustes_v1', ()=>{ if(currentUser){ try{ renderPipelineTabla(); }catch(e){} } });
@@ -5689,7 +5689,16 @@ function tiendasHechasHoy(){
 }
 function misTiendasHoy(incluirHechas){
   const hoy = todayISO();
-  let l = ordenarVisitasDia(autoCodigos(getRutas().filter(a => a.usuario===currentUser.usuario && a.tipo==='visita' && a.tienda))).filter(a=>a.fecha>=hoy);
+  const _mias = getRutas().filter(a => a.usuario===currentUser.usuario && a.tipo==='visita' && a.tienda);
+  let l = ordenarVisitasDia(autoCodigos(_mias)).filter(a=>a.fecha>=hoy);
+  /* v210: la ruta de hoy se recuerda en el celular. Si de pronto la lista viene VACÍA porque las rutas todavía no se han
+     cargado (la app se reinició al tomar una foto, o la nube aún no responde), se usa la última ruta de hoy en vez de
+     decir "no tienes tiendas". Solo aplica cuando el celular no tiene NINGUNA ruta tuya cargada. */
+  try{
+    const kk = 'delico_odv_rutahoy_'+currentUser.usuario;
+    if(l.some(a=>a.fecha===hoy)){ localStorage.setItem(kk, JSON.stringify({dia:hoy, lista:l.filter(a=>a.fecha===hoy)})); }
+    else if(!_mias.length){ const g = JSON.parse(localStorage.getItem(kk)||'null'); if(g && g.dia===hoy && Array.isArray(g.lista)) l = g.lista; }
+  }catch(e){}
   if(!incluirHechas){ const h = tiendasHechasHoy(); l = l.filter(a=>!(a.fecha===hoy && h.has(a.tienda))); }
   return l.slice(0,30);
 }
