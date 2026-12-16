@@ -1184,6 +1184,7 @@ table.sg-t.ctl th{font-size:9px;padding:4px 4px;white-space:normal;line-height:1
         <button class="btn btn-ghost" id="rutaBtnImportar" onclick="impAbrirSelector()" title="Sube el rol en Excel de las supervisoras y se pasa a la asignación">📥 Cargar desde archivo</button>
         <button class="btn btn-ghost" onclick="reenviarRutasNube()" title="Vuelve a subir a la nube todas las rutas de este dispositivo para que le lleguen al equipo">☁️ Reenviar rutas al equipo</button>
         <input type="file" id="rutaImpInput" accept=".xlsx,.xlsm,.xls" multiple style="display:none" onchange="impArchivosElegidos(this)">
+        <button class="btn btn-ghost" onclick="abrirIncidenciaRuta()" title="Marca días de incapacidad, permiso, falta o vacación para una persona">🩺 Registrar incidencia</button>
         <button class="btn btn-ghost" style="color:var(--bad); border-color:#e3b3ad;" onclick="borrarTodaLaSemana()">🗑️ Borrar todo (esta vista)</button>
         <span id="rutaSaveStatus" style="font-size:12px; color:var(--ink-soft);"></span>
       </div>
@@ -1197,7 +1198,7 @@ table.sg-t.ctl th{font-size:9px;padding:4px 4px;white-space:normal;line-height:1
             <label style="display:flex; align-items:center; gap:5px;"><input type="radio" name="rutaModo" value="cero" checked onchange="setRutaModoArrastre('cero')"> Arrastrar de cero</label>
             <label style="display:flex; align-items:center; gap:5px;"><input type="radio" name="rutaModo" value="preplan" onchange="setRutaModoArrastre('preplan')"> Arrastrar con Pre-plan sugerido</label>
           </div>
-          <input type="text" id="personaSearch" placeholder="Buscar por nombre..." oninput="renderPersonaPool()" style="width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:8px; margin-bottom:8px; font-size:12.5px;">
+          <input type="text" id="personaSearch" placeholder="Buscar por nombre (filtra también el calendario)..." oninput="renderRuta()" style="width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:8px; margin-bottom:8px; font-size:12.5px;">
           <div style="display:flex; flex-direction:column; gap:6px; margin-bottom:10px;">
             <select id="rutaFiltroSupervisor" onchange="renderPersonaPool()" style="width:100%; padding:6px 8px; border:1px solid var(--line); border-radius:8px; font-size:12px;"><option value="">Todos los supervisores</option></select>
             <select id="rutaFiltroRegion" onchange="renderPersonaPool()" style="width:100%; padding:6px 8px; border:1px solid var(--line); border-radius:8px; font-size:12px;"><option value="">Todas las regiones</option></select>
@@ -3172,12 +3173,12 @@ function iniciarRelojFijo(){
    las últimas 3 días y máx. 80 capturas de TODO el equipo. Resultado: cualquier visita más vieja salía "Sin captura registrada"
    aunque la persona sí capturó. Ahora se consulta la nube por el rango de fechas del filtro (sin fotos) y se mezcla. */
 const _cumpNube = {map:new Map(), ini:null, fin:null, cargando:false, err:null, n:0};
-function cumpCapturasTodas(){
+function cumpCapturasTodas(incluirNoEj){
   const m = new Map(); const sinId = [];
   try{ _sgCapsExtra.forEach((v,k)=>m.set(k,v)); }catch(e){}
   _cumpNube.map.forEach((v,k)=>m.set(k,v));
   getCapturasVer().forEach(c=>{ if(c && c.id) m.set(c.id,c); else if(c) sinId.push(c); });
-  return [...m.values(), ...sinId].filter(c=> c && !(c.es_prueba || esTiendaPrueba(c.tienda)));
+  return [...m.values(), ...sinId].filter(c=> c && !(c.es_prueba || esTiendaPrueba(c.tienda)) && (incluirNoEj || c.tipo!=='no_ejecuto'));
 }
 function cumpPintaEstado(){
   let el = document.getElementById('cumpNubeEstado');
@@ -4180,7 +4181,7 @@ function avCapsTodas(embSet){
   try{ _sgCapsExtra.forEach((v,k)=>{ if(!m.has(k)) m.set(k, avMin({...v,id:k})); }); }catch(e){}
   try{ getCapturasVer().forEach(c=>{ if(c && c.id && !m.has(c.id)) m.set(c.id, avMin(c)); }); }catch(e){}
   const out = [];
-  m.forEach(c=>{ if(c && c.usuario && embSet.has(c.usuario) && c.fecha_registro && !c.es_prueba && !esTiendaPrueba(c.tienda) && c.tipo!=='incapacidad' && c.tipo!=='inasistencia') out.push(c); });
+  m.forEach(c=>{ if(c && c.usuario && embSet.has(c.usuario) && c.fecha_registro && !c.es_prueba && !esTiendaPrueba(c.tienda) && c.tipo!=='incapacidad' && c.tipo!=='inasistencia' && c.tipo!=='no_ejecuto') out.push(c); });
   return out;
 }
 /* ---------- cálculo de todas las series por semana ---------- */
@@ -5685,7 +5686,7 @@ function fachadaMini(tienda, cadena){
 /* v208: tiendas de hoy ya cerradas (check-out registrado hoy) para no volver a ofrecerlas */
 function tiendasHechasHoy(){
   const hoy = todayISO(); const u = currentUser && currentUser.usuario;
-  return new Set(getCapturas().filter(c=>c.usuario===u && c.tipo==='salida_tienda' && c.fecha_registro && fechaLocal(c.fecha_registro)===hoy).map(c=>c.tienda));
+  return new Set(getCapturas().filter(c=>c.usuario===u && (c.tipo==='salida_tienda' || c.tipo==='no_ejecuto') && c.fecha_registro && fechaLocal(c.fecha_registro)===hoy).map(c=>c.tipo==='no_ejecuto'?c.tienda_no_ejecutada:c.tienda));
 }
 function misTiendasHoy(incluirHechas){
   const hoy = todayISO();
@@ -7534,6 +7535,93 @@ function abrirIncidenciaPersonal(){
     </div>`;
   document.getElementById('modalBg').classList.add('open');
 }
+
+/* ---------- v211: Registrar incidencia de personal desde la asignación de rutas ----------
+   Marca los días con el tipo elegido (sin tienda): NO afecta el cumplimiento de ruta, pero SÍ cuenta como día sin asistencia
+   (Incapacidad, Permiso y Falta). Vacación/Descanso/Home office no restan asistencia. */
+const INC_TIPOS_RUTA = [['incidencia','Incapacidad'],['permiso','Permiso'],['falta','Falta / inasistencia'],['vacacion','Vacación'],['descanso','Descanso'],['home_office','Home office'],['otra','Otra']];
+const TIPOS_RESTAN_ASISTENCIA = new Set(['incidencia','permiso','falta']);
+function abrirIncidenciaRuta(pre){
+  if(typeof pre!=='string') pre='';
+  const vis = equipoVisibleParaMi().slice().sort((x,y)=>x.nombre.localeCompare(y.nombre));
+  const opts = vis.map(u=>`<option value="${u.usuario}"${u.usuario===pre?' selected':''}>${pcEsc(nombreCorto(u.nombre))} (${u.usuario})</option>`).join('');
+  const {startISO, endISO} = visibleDateRange();
+  document.getElementById('modalBody').innerHTML = `<button class="close-x" onclick="closeModal()">✕</button>
+    <h3>🩺 Registrar incidencia</h3>
+    <p class="d">Los días marcados no llevan tienda: <b>no afectan el cumplimiento de ruta</b>. Incapacidad, permiso y falta sí cuentan como día sin asistencia.</p>
+    <div class="form-grid">
+      <div class="field full"><label>Persona *</label><select id="irPersona"><option value="">Selecciona...</option>${opts}</select></div>
+      <div class="field full"><label>Tipo *</label><select id="irTipo">${INC_TIPOS_RUTA.map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></div>
+      <div class="field"><label>Desde *</label><input type="date" id="irDesde" value="${startISO}" onchange="irActualizar()"></div>
+      <div class="field"><label>Hasta *</label><input type="date" id="irHasta" value="${endISO}" onchange="irActualizar()"></div>
+      <div class="field full"><label>Nota (opcional)</label><input type="text" id="irNota" placeholder="Ej. folio IMSS, motivo..."></div>
+    </div>
+    <p id="irCuenta" style="font-size:12.5px; margin:8px 0;"></p>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Cancelar</button><button class="btn btn-brand" onclick="irGuardar()">Guardar incidencia</button></div>`;
+  document.getElementById('modalBg').classList.add('open');
+  document.getElementById('irPersona').addEventListener('change', irActualizar);
+  irActualizar();
+}
+function _irDias(){
+  const d=document.getElementById('irDesde').value, h=document.getElementById('irHasta').value;
+  if(!d||!h||d>h) return [];
+  const out=[]; let x=new Date(d+'T12:00:00'); const fin=new Date(h+'T12:00:00');
+  while(x<=fin && out.length<120){ out.push(isoDate(x)); x.setDate(x.getDate()+1); }
+  return out;
+}
+function irActualizar(){
+  const el=document.getElementById('irCuenta'); if(!el) return;
+  const dias=_irDias(), us=document.getElementById('irPersona').value;
+  if(!dias.length){ el.textContent='Revisa las fechas.'; return; }
+  const visitas = us ? getRutas().filter(a=>a.usuario===us && dias.includes(a.fecha) && a.tipo==='visita' && a.tienda).length : 0;
+  el.innerHTML = `Se marcarán <b>${dias.length}</b> día(s).`+(visitas?` <span style="color:var(--bad);">Se quitarán ${visitas} tienda(s) programada(s) en esos días (ya no contarán como incumplimiento).</span>`:'');
+}
+function irGuardar(){
+  const us=document.getElementById('irPersona').value, tipo=document.getElementById('irTipo').value, nota=document.getElementById('irNota').value.trim();
+  const dias=_irDias();
+  if(!us){ toast('Falta: Persona'); return; }
+  if(!dias.length){ toast('Revisa las fechas.'); return; }
+  const u=APP_DATA.equipo.find(x=>x.usuario===us); if(!u) return;
+  const set=new Set(dias);
+  const arr=getRutas().filter(a=>!(a.usuario===us && set.has(a.fecha)));
+  dias.forEach((f,i)=>arr.push({id:uid()+'_i'+i, fecha:f, usuario:us, nombre:u.nombre, tipo, cadena:'', tienda:'', rol:'', nota}));
+  closeModal();
+  saveRutas(arr); renderRuta(); try{ renderCalendario(); }catch(e){}
+  toast(`Listo: ${dias.length} día(s) de ${(INC_TIPOS_RUTA.find(t=>t[0]===tipo)||[])[1]||tipo} para ${nombreCorto(u.nombre)}.`, 6000);
+}
+
+/* ---------- v211: "No se ejecutó la tienda" (equipo en campo) ---------- */
+const NOEJ_MOTIVOS = ['Problemas con transporte','No me dejaron entrar','Ruta mal cargada','Permiso','Incidencia médica','Otro'];
+function abrirNoEjecutoTienda(){
+  const l = (window._hubTiendasHoy && window._hubTiendasHoy.length) ? window._hubTiendasHoy : hubTiendasHoy();
+  if(!l.length){ toast('No tienes tiendas pendientes en tu ruta de hoy.'); return; }
+  const sel0 = document.getElementById('hubTiendaSel'); const i0 = sel0 ? +sel0.value : 0;
+  window._noejLista = l;
+  document.getElementById('modalBody').innerHTML = `<button class="close-x" onclick="closeModal()">✕</button>
+    <h3>🚫 No se ejecutó la tienda</h3>
+    <p class="d">Avisa por qué no pudiste hacer esta tienda de tu ruta. Todos los campos son obligatorios.</p>
+    <div class="form-grid">
+      <div class="field full"><label>Tienda *</label><select id="noejTienda">${l.map((x,i)=>`<option value="${i}"${i===i0?' selected':''}>${pcEsc(x.tienda)} (${pcEsc(x.cadena||'')})</option>`).join('')}</select></div>
+      <div class="field full"><label>Motivo *</label><select id="noejMotivo"><option value="">Selecciona...</option>${NOEJ_MOTIVOS.map(m=>`<option value="${m}">${m}</option>`).join('')}</select></div>
+      <div class="field full"><label>Comentarios * <small style="color:var(--ink-soft);">(obligatorio en todos los motivos)</small></label><textarea id="noejCom" rows="3" placeholder="Cuéntanos qué pasó..."></textarea></div>
+    </div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Cancelar</button><button class="btn btn-brand" onclick="guardarNoEjecuto()">Guardar</button></div>`;
+  document.getElementById('modalBg').classList.add('open');
+}
+function guardarNoEjecuto(){
+  try{
+    const l=window._noejLista||[]; const t=l[+document.getElementById('noejTienda').value];
+    const motivo=document.getElementById('noejMotivo').value, com=document.getElementById('noejCom').value.trim();
+    if(!t){ toast('Falta: Tienda'); return; }
+    if(!motivo){ toast('Falta: Motivo'); return; }
+    if(!com){ toast('Falta: Comentarios (son obligatorios para "'+motivo+'")'); return; }
+    const rec={ id:uid(), tipo:'no_ejecuto', usuario:currentUser.usuario, persona:currentUser.nombre, fecha_registro:new Date().toISOString(), fecha:todayISO(),
+      tienda_no_ejecutada:t.tienda, cadena:t.cadena||'', motivo, comentarios:com };
+    const arr=getCapturas(); arr.push(rec); saveCapturas(arr);
+    closeModal(); toast('Registrado ✓ — esa tienda ya no aparece como pendiente.');
+    try{ hubRefrescar(); }catch(e){} try{ renderCheckinBar(); }catch(e){} try{ renderMisCapturas(); }catch(e){}
+  }catch(e){ toast('⚠️ No se pudo guardar: '+e.message, 6500); }
+}
 function submitIncidenciaPersonal(){
   try{
     if(window._fotosPendientes && window._fotosPendientes.size){ toast('Espera un momento — tu foto todavía se está guardando, vuelve a intentar en un segundo.'); return; }
@@ -8009,6 +8097,7 @@ function detalleCaptura(c){
     case 'incidencia': return `${c.tipo_incidencia}: ${c.descripcion}${c.lote?' · Lote: '+c.lote:''}`;
     case 'incapacidad': return `${c.fecha||''} — ${c.comentarios||''}${(c.fotos&&c.fotos.length)?' · con foto(s)':''}`;
     case 'inasistencia': return `${c.fecha||''} — ${c.comentarios||''}${(c.fotos&&c.fotos.length)?' · con foto(s)':''}`;
+    case 'no_ejecuto': return `${c.tienda_no_ejecutada||''} — ${c.motivo||''}: ${c.comentarios||''}`;
     case 'degustacion': return `${nombreProductosDegustacion(c)} — ${c.reacciones}`;
     case 'precio_delico': return `${nombreProducto(c.clave)} — $${c.precio_delico}`;
     case 'precio_competencia': if(!c.marca_competencia) return `Fotos de competencia (${(c.foto||[]).length})${c.interpretacion?' · '+c.interpretacion:''}`; return `${c.marca_competencia} — $${c.precio_competencia}${c.promo_competencia? ' · '+c.promo_competencia:''}`;
@@ -8019,7 +8108,7 @@ function detalleCaptura(c){
     default: return '';
   }
 }
-const TIPO_LABEL = {entrada_tienda:'Registro — Check-in',salida_tienda:'Registro — Check-out',mercadeo:'Mercadeo',caducidad:'Caducidad',incidencia:'Incidencia producto / tienda',incapacidad:'Incapacidad',inasistencia:'Inasistencia',degustacion:'Degustación',precio_delico:'Precio Delico',precio_competencia:'Precio competencia',foto:'Categoría',factores_ambiente:'Factores ambiente',gasto_ticket:'Gasto (ticket)',carga_anaquel:'Carga de anaquel',onboarding:'Onboarding'};
+const TIPO_LABEL = {entrada_tienda:'Registro — Check-in',salida_tienda:'Registro — Check-out',mercadeo:'Mercadeo',caducidad:'Caducidad',incidencia:'Incidencia producto / tienda',incapacidad:'Incapacidad',inasistencia:'Inasistencia',no_ejecuto:'No se ejecutó tienda',degustacion:'Degustación',precio_delico:'Precio Delico',precio_competencia:'Precio competencia',foto:'Categoría',factores_ambiente:'Factores ambiente',gasto_ticket:'Gasto (ticket)',carga_anaquel:'Carga de anaquel',onboarding:'Onboarding'};
 
 function renderMisCapturas(){
   const arr = getCapturas().filter(c=>c.usuario===currentUser.usuario).sort((a,b)=>b.fecha_registro.localeCompare(a.fecha_registro)).slice(0,30)
@@ -8643,11 +8732,13 @@ function renderCumplimiento(){
   capturas.filter(c=>c.tipo==='incidencia' && c.fecha_registro).forEach(c=>{
     incidenciasCampoPorPersonaFechaTienda[c.usuario+'|'+fechaLocal(c.fecha_registro)+'|'+(c.tienda||'')] = (c.tipo_incidencia||'Incidencia de campo')+(c.descripcion?' — '+c.descripcion:'');
   });
+  const noEjPorDiaTienda = {};
+  cumpCapturasTodas(true).filter(c=>c.tipo==='no_ejecuto' && c.fecha_registro).forEach(c=>{ noEjPorDiaTienda[c.usuario+'|'+fechaLocal(c.fecha_registro)+'|'+_nT(c.tienda_no_ejecutada)] = 'No se ejecutó — '+(c.motivo||'')+(c.comentarios?': '+c.comentarios:''); });
   const hoy0 = todayISO();
   const incump = noCumplidas.filter(a=> a.fecha <= hoy0).map(a=>{
     const kDia = a.usuario+'|'+a.fecha;
     const kCampo = a.usuario+'|'+a.fecha+'|'+a.tienda;
-    let motivo = (otrosTiposPorPersonaFecha[kDia] && TIPO_DIA_MAP[otrosTiposPorPersonaFecha[kDia]])
+    let motivo = noEjPorDiaTienda[a.usuario+'|'+a.fecha+'|'+_nT(a.tienda)] || (otrosTiposPorPersonaFecha[kDia] && TIPO_DIA_MAP[otrosTiposPorPersonaFecha[kDia]])
       || incidenciasCampoPorPersonaFechaTienda[kCampo]
       || (tiendasPorDia[kDia] ? 'Capturó ese día en otra tienda: '+[...tiendasPorDia[kDia]].join(', ')+' — revisar si cambió de tienda o el nombre no coincide' : 'Sin captura registrada — posible falta de visita o registro pendiente');
     return {...a, motivo};
@@ -8669,10 +8760,21 @@ function renderCumplimiento(){
   const capsDiaAny = new Set(capturas.filter(c=>c.fecha_registro).map(c=>c.usuario+'|'+fechaLocal(c.fecha_registro)));
   const diasPlan = new Map();
   plan.forEach(a=>{ const k=a.usuario+'|'+a.fecha; let o=diasPlan.get(k); if(!o){ o={usuario:a.usuario, nombre:a.nombre, fecha:a.fecha, tiendas:[], cadenas:new Set()}; diasPlan.set(k,o); } o.tiendas.push(a.tienda); if(a.cadena) o.cadenas.add(a.cadena); });
+  /* v211: Incapacidad / Permiso / Falta registrados en la asignación NO afectan cumplimiento de ruta, pero SÍ restan asistencia */
+  if(!fCadena && !fRegion && !fCluster && !fTienda && !fTiendasMulti.length){
+    getRutas().forEach(a=>{
+      if(!TIPOS_RESTAN_ASISTENCIA.has(a.tipo) || a.fecha<desde || a.fecha>hasta || !visibleUsuarios.has(a.usuario)) return;
+      if(fEmbajador && a.usuario!==fEmbajador) return;
+      if(fSupervisor && !mismaPersona(supervisorDePersona(a.nombre), fSupervisor)) return;
+      if(q && !a.nombre.toLowerCase().includes(q)) return;
+      const k=a.usuario+'|'+a.fecha; if(diasPlan.has(k)) return;
+      diasPlan.set(k,{usuario:a.usuario, nombre:a.nombre, fecha:a.fecha, tiendas:['—'], cadenas:new Set(), inc:a.tipo, nota:a.nota||''});
+    });
+  }
   const diasPasados = [...diasPlan.values()].filter(o=>o.fecha<hoy0);
   const inasis = diasPasados.filter(o=>!capsDiaAny.has(o.usuario+'|'+o.fecha)).map(o=>{
     const kDia = o.usuario+'|'+o.fecha;
-    const motivo = (otrosTiposPorPersonaFecha[kDia] && TIPO_DIA_MAP[otrosTiposPorPersonaFecha[kDia]]) || 'Sin ninguna captura ese día — posible inasistencia o registro pendiente';
+    const motivo = (otrosTiposPorPersonaFecha[kDia] && TIPO_DIA_MAP[otrosTiposPorPersonaFecha[kDia]] ? TIPO_DIA_MAP[otrosTiposPorPersonaFecha[kDia]]+(o.nota?' — '+o.nota:'') : '') || 'Sin ninguna captura ese día — posible inasistencia o registro pendiente';
     const d = new Date(o.fecha+'T12:00:00');
     return {...o, nombre_corto:nombreCorto(o.nombre), dia:d.toLocaleDateString('es-MX',{weekday:'short'}), tiendasTxt:o.tiendas.join(', '), motivo};
   });
@@ -8830,7 +8932,7 @@ function renderCalendario(){
   const realSet = new Set(capturas.filter(c=>c.tienda && c.fecha_registro).map(c=> c.usuario+'|'+fechaLocal(c.fecha_registro)+'|'+c.tienda));
   // Días especiales (descanso, vacaciones, incapacidad...) también se muestran, para que no parezca que "no hay ruta"
   const especiales = (fCadena||fCluster||fSupervisor) ? [] : getRutas().filter(a=>a.tipo && a.tipo!=='visita' && visibleUsuarios.has(a.usuario));
-  const ICONO_ESPECIAL = {descanso:'😴 Descanso', vacacion:'🏖️ Vacaciones', incidencia:'🩺 Incapacidad', home_office:'💻 Home office', otra:'📌 Otro'};
+  const ICONO_ESPECIAL = {descanso:'😴 Descanso', vacacion:'🏖️ Vacaciones', incidencia:'🩺 Incapacidad', permiso:'📝 Permiso', falta:'🚫 Falta', home_office:'💻 Home office', otra:'📌 Otro'};
   try{
     const se = (typeof SYNC_ESTADO!=='undefined' && SYNC_ESTADO['rutas']) || null;
     const total = getRutas().filter(a=>visibleUsuarios.has(a.usuario)).length;
@@ -13032,9 +13134,9 @@ function exportarDetalleFormularios(){
    Todas las hojas empiezan con las mismas columnas: Cadena, Núm. tienda, Tienda, Usuario, Persona, Fecha, Hora,
    Tipo de reporte, Geolocalización y Distancia; después van las columnas propias de ese reporte, y al final
    los comentarios que haya escrito el equipo. */
-const REP_EXPORT_ORDEN = ['entrada_tienda','salida_tienda','mercadeo','onboarding','caducidad','incidencia','incapacidad','inasistencia','degustacion','precio_delico','precio_competencia','foto','factores_ambiente','gasto_ticket','carga_anaquel'];
-const REP_EXPORT_NOMBRE = {entrada_tienda:'Check-in', salida_tienda:'Check-out', mercadeo:'Mercadeo', onboarding:'Onboarding', caducidad:'Caducidades', incidencia:'Incidencias producto-tienda', incapacidad:'Incapacidad', inasistencia:'Inasistencia', degustacion:'Degustación', precio_delico:'Precio Delico', precio_competencia:'Precio competencia', foto:'Categoría (fotos)', factores_ambiente:'Factores ambiente', gasto_ticket:'Gasto (ticket)', carga_anaquel:'Carga de anaquel'};
-const REP_EXPORT_TIPO_LABEL = {entrada_tienda:'Check-in', salida_tienda:'Check-out', mercadeo:'Mercadeo', onboarding:'Onboarding', caducidad:'Caducidad', incidencia:'Incidencia de producto / tienda', incapacidad:'Incapacidad', inasistencia:'Inasistencia', degustacion:'Degustación', precio_delico:'Precio Delico', precio_competencia:'Precio competencia', foto:'Categoría (fotos)', factores_ambiente:'Factores ambiente', gasto_ticket:'Gasto (ticket)', carga_anaquel:'Carga de anaquel'};
+const REP_EXPORT_ORDEN = ['entrada_tienda','salida_tienda','mercadeo','onboarding','caducidad','incidencia','incapacidad','inasistencia','no_ejecuto','degustacion','precio_delico','precio_competencia','foto','factores_ambiente','gasto_ticket','carga_anaquel'];
+const REP_EXPORT_NOMBRE = {entrada_tienda:'Check-in', salida_tienda:'Check-out', mercadeo:'Mercadeo', onboarding:'Onboarding', caducidad:'Caducidades', incidencia:'Incidencias producto-tienda', incapacidad:'Incapacidad', inasistencia:'Inasistencia', no_ejecuto:'No se ejecutó tienda', degustacion:'Degustación', precio_delico:'Precio Delico', precio_competencia:'Precio competencia', foto:'Categoría (fotos)', factores_ambiente:'Factores ambiente', gasto_ticket:'Gasto (ticket)', carga_anaquel:'Carga de anaquel'};
+const REP_EXPORT_TIPO_LABEL = {entrada_tienda:'Check-in', salida_tienda:'Check-out', mercadeo:'Mercadeo', onboarding:'Onboarding', caducidad:'Caducidad', incidencia:'Incidencia de producto / tienda', incapacidad:'Incapacidad', inasistencia:'Inasistencia', no_ejecuto:'No se ejecutó tienda', degustacion:'Degustación', precio_delico:'Precio Delico', precio_competencia:'Precio competencia', foto:'Categoría (fotos)', factores_ambiente:'Factores ambiente', gasto_ticket:'Gasto (ticket)', carga_anaquel:'Carga de anaquel'};
 const TIPO_INC_VISITA = 'Visita fuera de ruta asignada';
 function esIncidenciaVisita(c){ return !!c && c.tipo==='incidencia' && c.tipo_incidencia===TIPO_INC_VISITA; }
 function etiquetaTipoReporte(c){ return esIncidenciaVisita(c) ? 'Incidencia de visita' : (c.tipo==='incidencia' ? 'Incidencia producto / tienda' : (TIPO_LABEL[c.tipo]||c.tipo)); }
@@ -13075,6 +13177,8 @@ const REP_EXPORT_DEF = {
     filas:(c,X)=>[[[c.fecha||'', (c.fotos||[]).length], c.comentarios||'']] },
   inasistencia: { extra:['Fecha de la inasistencia','# fotos'], coment:'Comentarios del equipo',
     filas:(c,X)=>[[[c.fecha||'', (c.fotos||[]).length], c.comentarios||'']] },
+  no_ejecuto: { extra:['Fecha','Tienda no ejecutada','Motivo'], coment:'Comentarios del equipo',
+    filas:(c,X)=>[[[c.fecha||'', c.tienda_no_ejecutada||'', c.motivo||''], c.comentarios||'']] },
   degustacion: { extra:['Claves degustadas','Producto(s) degustado(s)','Familia(s)','¿Con qué se degustó?'], coment:'Reacciones / comentarios del shopper',
     filas:(c,X)=>{ const cl=[c.clave,c.clave2,c.clave3].filter(Boolean); const ps=cl.map(k=>X.prod(k)); return [[[cl.join(' + '), cl.map((k,i)=>ps[i]?ps[i].nombre:nombreProducto(k)).join(' + '), [...new Set(ps.filter(Boolean).map(p=>p.familia))].join(' + '), String(c.con_que||'').split('|').filter(Boolean).join(', ')], c.reacciones||'']]; } },
   precio_delico: { extra:['Clave','Producto','Familia','Precio en piso ($)'], coment:'Notas del equipo',
@@ -13351,7 +13455,7 @@ const RUTA_KEY = 'delico_odv_rutas_v1';
 const DIA_SEMANA_REAL = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
 function diaNombreDe(d){ return DIA_SEMANA_REAL[d.getDay()]; }
 const DAY_NAMES = ['Viernes','Sábado','Domingo','Lunes','Martes','Miércoles','Jueves']; // semana de campo: viernes a jueves (ciclo real de captura), no lunes-domingo
-const TIPO_DIA = [['visita','Visita a tienda'],['descanso','Día de descanso'],['vacacion','Vacación'],['home_office','Home office'],['incidencia','Incapacidad'],['otra','Otra']];
+const TIPO_DIA = [['visita','Visita a tienda'],['descanso','Día de descanso'],['vacacion','Vacación'],['home_office','Home office'],['incidencia','Incapacidad'],['permiso','Permiso'],['falta','Falta'],['otra','Otra']];
 const TIPO_DIA_LABEL = Object.fromEntries(TIPO_DIA);
 const ROLES_TIENDA = ['Promotoría','Degustación','Supervisión'];
 /* v199 — código de visita por tienda y día: P1..P6 = Promotoría 1..6, D1..D3 = Degustación 1..3 (la degustación incluye promotoría).
@@ -13457,11 +13561,12 @@ function brActualizar(){
   const r=_brRango(), el=document.getElementById('brCuenta'); if(!el) return;
   el.innerHTML = `Se borrarán <b style="color:var(--bad);">${r.borrables.length}</b> registro(s) de ruta`+(r.bloq?` · <span style="color:var(--ink-soft);">${r.bloq} en semanas ya guardadas 🔒 se respetan (usa "✏️ Editar" para liberarlas)</span>`:'');
 }
-function borrarTodaLaSemana(){
+function borrarTodaLaSemana(pre){
+  if(typeof pre!=='string') pre='';
   const {startISO, endISO} = visibleDateRange();
   const vis=equipoVisibleParaMi();
   const conRuta=new Set(getRutas().map(a=>a.usuario));
-  const opts=vis.filter(u=>conRuta.has(u.usuario)).sort((x,y)=>x.nombre.localeCompare(y.nombre)).map(u=>`<option value="${u.usuario}">${pcEsc(nombreCorto(u.nombre))} (${u.usuario})</option>`).join('');
+  const opts=vis.filter(u=>conRuta.has(u.usuario)).sort((x,y)=>x.nombre.localeCompare(y.nombre)).map(u=>`<option value="${u.usuario}"${u.usuario===pre?' selected':''}>${pcEsc(nombreCorto(u.nombre))} (${u.usuario})</option>`).join('');
   const body=document.getElementById('modalBody');
   body.innerHTML=`<button class="close-x" onclick="closeModal()">✕</button>
     <h3>🗑️ Borrar rutas</h3>
@@ -13620,16 +13725,7 @@ function renderRutaCard(a, locked){
   const dis = locked ? 'disabled' : '';
   let extra = '';
   if(a.tipo === 'visita'){
-    const sugeridas = tiendasDeRutaSeptiembre(a.usuario);
     extra = `
-      ${sugeridas.length ? `
-      <div style="font-size:9.5px; color:var(--ink-soft); margin:4px 0 2px; text-transform:uppercase; font-weight:700; letter-spacing:.02em;">Sugeridas (asignación del mes)</div>
-      <div style="display:flex; gap:4px; flex-wrap:wrap; margin-bottom:4px;">
-        ${sugeridas.map(s=>{
-          const activa = a.cadena===s.cadena && a.tienda===s.tienda;
-          return `<button type="button" ${dis} onclick="updRutaTiendaSugerida('${a.id}','${s.cadena}','${s.tienda}')" title="${s.cadena} — ${s.tipo_servicio||''}" style="border:2px solid ${activa?'var(--brand)':'var(--line)'}; border-radius:7px; padding:3px 6px; background:${activa?'var(--brand-soft)':'#fff'}; cursor:${locked?'default':'pointer'}; font-size:10.5px; font-weight:${activa?'700':'400'}; ${locked?'opacity:.6;':''}">${s.tienda}</button>`;
-        }).join('')}
-      </div>` : ''}
       <div style="font-size:9.5px; color:var(--ink-soft); margin:4px 0 2px; text-transform:uppercase; font-weight:700; letter-spacing:.02em;">Otro — buscar cualquier tienda</div>
       <input type="text" ${dis} placeholder="Escribe para buscar..." oninput="mostrarSugerenciasTienda(this)" onfocus="mostrarSugerenciasTienda(this)" onblur="setTimeout(ocultarSugerenciasTienda,150)" autocomplete="off" onchange="updRutaTiendaBuscada('${a.id}', this.value); this.value='';" value="${a.tienda ? (a.tienda + (a.cadena?(' — '+a.cadena):'')) : ''}" style="width:100%; margin-bottom:4px;">
       <div style="display:flex; gap:3px; margin-top:4px; flex-wrap:wrap;">
@@ -13786,20 +13882,27 @@ function renderRuta(){
   for(let i=0;i<7;i++){ const d = new Date(start); d.setDate(d.getDate()+i); dias.push({i, d, iso:isoDate(d)}); }
   const enSemana = arr.filter(a=>a.fecha>=startISO && a.fecha<=endISO);
   const ordenEquipo = new Map(APP_DATA.equipo.map((u,k)=>[u.usuario,k]));
-  const usuariosCol = [...new Set(enSemana.map(a=>a.usuario))].sort((a,b)=>(ordenEquipo.get(a)??999)-(ordenEquipo.get(b)??999));
+  const _qp = ((document.getElementById('personaSearch')||{}).value||'').trim().toLowerCase();
+  const _matchP = us => { if(!_qp) return true; const u0=APP_DATA.equipo.find(x=>x.usuario===us); const n=((u0&&u0.nombre)||us).toLowerCase(); return n.startsWith(_qp)||n.includes(' '+_qp)||String(us).toLowerCase()===_qp; };
+  const usuariosCol = [...new Set(enSemana.map(a=>a.usuario))].filter(_matchP).sort((a,b)=>(ordenEquipo.get(a)??999)-(ordenEquipo.get(b)??999));
   const personaDe = us => APP_DATA.equipo.find(u=>u.usuario===us);
   const hoyISO = todayISO();
   const attrDrop = locked
     ? `ondragover="event.preventDefault()" ondrop="event.preventDefault(); toast('Esta semana ya está guardada. Da clic en &quot;✏️ Editar&quot; para modificarla.')"`
     : null;
   const dropAttrs = iso => attrDrop || `ondragover="event.preventDefault(); this.classList.add('dragover')" ondragleave="this.classList.remove('dragover')" ondrop="onDropPersona(event,'${iso}')"`;
-  let html = `<table class="ruta-tabla"><thead><tr><th class="rt-dia">Día</th>`;
+  let html = '';
+  if(_qp){ const _unico = usuariosCol.length===1 ? usuariosCol[0] : '';
+    html += `<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; background:var(--brand-soft); border:1px solid #d8dba0; border-radius:10px; padding:6px 10px; margin-bottom:8px; font-size:12.5px;">🔎 Filtrando por "<b>${pcEsc(_qp)}</b>": ${usuariosCol.length} persona(s) con ruta en esta vista.`
+      + (_unico ? ` <button class="btn btn-ghost" style="font-size:11.5px; padding:3px 9px; color:var(--bad); border-color:#e3b3ad;" onclick="borrarTodaLaSemana('${_unico}')">🗑️ Borrar su ruta cargada</button>` : '')
+      + ` <button class="btn btn-ghost" style="font-size:11.5px; padding:3px 9px; margin-left:auto;" onclick="document.getElementById('personaSearch').value='';renderRuta()">Quitar filtro</button></div>`; }
+  html += `<table class="ruta-tabla"><thead><tr><th class="rt-dia">Día</th>`;
   if(!usuariosCol.length) html += `<th class="rt-vacio">Personas</th>`;
   usuariosCol.forEach(us=>{
     const u = personaDe(us);
     const nombre = u ? nombreCorto(u.nombre) : us;
     const diasPlan = enSemana.filter(a=>a.usuario===us).length;
-    html += `<th class="rt-persona"><div>${pcEsc(nombre)}</div><div class="rt-sub">${u?pcEsc(u.rol):''} · ${diasPlan}/7 días</div></th>`;
+    html += `<th class="rt-persona"><div>${pcEsc(nombre)} <button type="button" class="rc-del" style="position:static; margin-left:4px;" onclick="borrarTodaLaSemana('${us}')" title="Borrar la ruta de esta persona">🗑️</button></div><div class="rt-sub">${u?pcEsc(u.rol):''} · ${diasPlan}/7 días</div></th>`;
   });
   html += `</tr></thead><tbody>`;
   dias.forEach(({i,d,iso})=>{
@@ -15800,6 +15903,7 @@ function _renderHubEjecutar(){
       const pg = (lb, v)=> v==null ? `<div class="h-pg"><div class="l"><span>${lb}</span><span>—</span></div></div>` : `<div class="h-pg"><div class="l"><span>${lb}</span><span>${v}%</span></div><div class="b"><i style="width:${Math.min(100,v)}%"></i></div></div>`;
       card.innerHTML = `<div id="hubTpFach">${fachadaHtml(l[0].tienda,l[0].cadena)}</div><div class="h-tp"><div class="h-logo" id="hubTpLogo">${(l[0].cadena||'').slice(0,2).toUpperCase()}</div><div><b id="hubTpNom">${codChip(l[0].cod)}${l[0].tienda}</b><small id="hubTpSub">${l.length>1?l.length+' tiendas hoy':'Tu tienda de hoy'} · ${l[0].cadena||''}</small></div></div>`
         + `<div id="hubTpSug" style="font-size:12px; font-weight:700; color:var(--brand-dark); margin:6px 0 2px;">${l[0].cod?'Sugerencia de visita: '+codChip(l[0].cod)+hubEsc(codSugerencia(l[0].cod).replace(/^[PD]\d+ · /,'')):''}</div>`
+        + `<button type="button" class="btn btn-ghost" style="width:100%; margin:6px 0 2px; font-size:12.5px; color:var(--bad); border-color:#e3b3ad;" onclick="abrirNoEjecutoTienda()">🚫 No se ejecutó esta tienda</button>`
         + (l.length>1 ? `<select id="hubTiendaSel" onchange="hubCambiaTienda()">${l.map((x,i)=>`<option value="${i}">${x.cod?x.cod:(i+1)+'.'} · ${x.tienda}</option>`).join('')}</select>` : '')
         + `<div id="hubPct">${pg('Escalón sueldo', st.escalon)}${pg('Cobertura de cuota', st.cuota)}${pg('Distribución', st.dist)}</div>`;
     }
@@ -16147,6 +16251,7 @@ function sgAsis(M, uf, desde, hasta){
   const hoy = todayISO(); let h = hasta || M.t0 || hoy; if(h>hoy) h=hoy; const d0 = desde || M.f0;   /* v181: tope = fin de la semana analizada */
   const plan = new Map();   // usuario|fecha -> Set(tiendas programadas)
   getRutas().forEach(a=>{ if(a.tipo!=='visita' || !a.tienda || a.fecha<d0 || a.fecha>h || (uf && !uf(a.usuario))) return; const k=a.usuario+'|'+a.fecha; if(!plan.has(k)) plan.set(k,new Set()); plan.get(k).add(a.tienda); });
+  getRutas().forEach(a=>{ if(!TIPOS_RESTAN_ASISTENCIA.has(a.tipo) || a.fecha<d0 || a.fecha>h || (uf && !uf(a.usuario))) return; const k=a.usuario+'|'+a.fecha; if(!plan.has(k)) plan.set(k,new Set()); });   /* v211 */
   if(!M.capsAll) M.capsAll = sgCapsTodas().filter(c=>c && c.usuario && c.fecha_registro);
   if(!M.capsDia){ M.capsDia = new Map(); M.capsAll.forEach(c=>{ const k=c.usuario+'|'+M.capDia(c); let e=M.capsDia.get(k); if(!e){ e=new Set(); M.capsDia.set(k,e); } if(c.tienda) e.add(c.tienda); }); }
   let lab=0, trab=0, cambioTiendas=0, cambioDias=0; const sin=[], cambios=[];
@@ -17735,7 +17840,7 @@ function sgCapsTodas(){
   const m = new Map(); const sinId = [];
   _sgCapsExtra.forEach((v,k)=>m.set(k,v));
   getCapturasVer().forEach(c=>{ if(c && c.id) m.set(c.id,c); else if(c) sinId.push(c); });
-  return [...m.values(), ...sinId];
+  return [...m.values(), ...sinId].filter(c=>!c || c.tipo!=='no_ejecuto');
 }
 let _sgCapsEstado = {cargando:false, ok:false, n:0, err:null, desde:''};
 async function sgCargarCapturas(forzar){
