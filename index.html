@@ -4751,12 +4751,14 @@ function metaPesos(row){ return objMetaTipo==='escalon' ? (row.escalon_pesos ?? 
 /* SKU (ventas_cuota_sku) trae la meta mensual con otros nombres de campo que las filas de cumplimiento_semanal */
 /* Meta / real por SKU (ventas_cuota_sku) según el mes: Agosto = cuota_uni/real_uni, Septiembre = *_sep_*, Octubre = *_oct_* (real de oct aún no cargado) */
 function skuMetaMes(r, mes, tipo){
+  if(mes==='Diciembre') return tipo==='escalon' ? (r.escalon_dic_uni ?? r.cuota_dic_uni ?? 0) : (r.cuota_dic_uni ?? 0);
   if(mes==='Noviembre') return tipo==='escalon' ? (r.escalon_nov_uni ?? r.cuota_nov_uni ?? 0) : (r.cuota_nov_uni ?? 0);
   if(mes==='Octubre') return tipo==='escalon' ? (r.escalon_oct_uni ?? r.cuota_oct_uni ?? 0) : (r.cuota_oct_uni ?? 0);
   if(mes==='Septiembre') return tipo==='escalon' ? (r.escalon_sep_uni ?? r.cuota_sep_uni ?? 0) : (r.cuota_sep_uni ?? 0);
   return r.cuota_uni ?? 0;
 }
 function skuRealMes(r, mes){
+  if(mes==='Diciembre') return r.real_dic_uni ?? 0;
   if(mes==='Noviembre') return r.real_nov_uni ?? 0;
   if(mes==='Octubre') return r.real_oct_uni ?? 0;
   if(mes==='Septiembre') return r.real_sep_uni ?? 0;
@@ -12065,7 +12067,7 @@ function cvDiagFamiliasYCodigos(storesScope, semanas, semsDato){
   if(meses.includes('Agosto')){
     (APP_DATA.ventas_cuota_sku||[]).filter(r=>keys.has(r.cadena+'|'+r.num_tienda)).forEach(r=>suma(r.familia, r.clave, r.cuota_uni||0, r.real_uni||0));
   }
-  ['Septiembre','Octubre','Noviembre'].forEach(mesX=>{
+  ['Septiembre','Octubre','Noviembre','Diciembre'].forEach(mesX=>{
     if(!meses.includes(mesX)) return;
     const mesSems = semanasCuotaMes(mesX);
     const conDato = new Set(semsDato);
@@ -16288,7 +16290,7 @@ function sgFechasSemana(n){ // semana ISO n de 2026 (lunes–domingo)
 function sgFmtCorta(iso){ const [y,m,d]=iso.split('-'); return d+'/'+['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][+m-1]; }
 function sgFmtMes(iso){ const [y,m,d]=iso.split('-'); return (+d)+' '+SG_MESES[+m-1]; }   // "28 OCT"
 /* Mes de cuota según la semana: S40–S44 = octubre (28 sep–1 nov), S45–S48 = noviembre (2–29 nov) */
-function sgMesDeSem(sem){ return sem>=49 ? {k:'diciembre', ab:'dic', nom:'diciembre', def:[49,50,51,52]} : (sem>=45 ? {k:'noviembre', ab:'nov', nom:'noviembre', def:[45,46,47,48]} : {k:'octubre', ab:'oct', nom:'octubre', def:[40,41,42,43,44]}); }
+function sgMesDeSem(sem){ return sem>=49 ? {k:'diciembre', ab:'dic', nom:'diciembre', def:[49,50,51,52,53]} : (sem>=45 ? {k:'noviembre', ab:'nov', nom:'noviembre', def:[45,46,47,48]} : {k:'octubre', ab:'oct', nom:'octubre', def:[40,41,42,43,44]}); }
 function sgSemanasMes(sem){
   const m=(APP_DATA.bi_meta||{});
   if(sem==null){ let s0=null; try{ s0 = SG.sem; }catch(e){} if(s0==null) s0 = (m.semana_en_curso||{}).semana || 44; sem = s0; }
