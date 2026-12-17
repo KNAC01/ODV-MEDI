@@ -5644,6 +5644,24 @@ const CHECKIN_KEY = 'delico_odv_checkin';
 function getCheckin(){
   let ci = null;
   try{ ci = JSON.parse(localStorage.getItem(CHECKIN_KEY) || 'null'); }catch(e){ ci = null; }
+  /* v213: si el celular perdió el check-in pero HOY hay una entrada registrada sin su salida, se restaura sola
+     (evita "me vuelve a pedir registrar entrada" y que se registren entradas repetidas). */
+  if(!ci){
+    try{
+      if(typeof currentUser!=='undefined' && currentUser && currentUser.usuario && typeof _capturasCache!=='undefined' && !window._ciRestaurando){
+        window._ciRestaurando = true;
+        const hoy0 = todayISO();
+        const mias = _capturasCache.filter(c=>c && c.usuario===currentUser.usuario && c.fecha_registro && fechaLocal(c.fecha_registro)===hoy0 && (c.tipo==='entrada_tienda'||c.tipo==='salida_tienda') && c.tienda)
+          .sort((a,b)=>String(a.fecha_registro).localeCompare(String(b.fecha_registro)));
+        const abiertas = new Map();
+        mias.forEach(c=>{ if(c.tipo==='entrada_tienda') abiertas.set(c.tienda,c); else abiertas.delete(c.tienda); });
+        const ult = [...abiertas.values()].pop();
+        if(ult){ ci = {tienda:ult.tienda, cadena:ult.cadena||'', rol:'', hora:(()=>{ try{ return new Date(ult.fecha_registro).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}); }catch(e){ return ''; } })(), dia:hoy0, restaurado:true};
+          localStorage.setItem(CHECKIN_KEY, JSON.stringify(ci)); }
+        window._ciRestaurando = false;
+      }
+    }catch(e){ window._ciRestaurando = false; }
+  }
   if(!ci) return null;
   /* v153: un check-in de OTRO día ya no vale ("la tienda de ayer"): se limpia solo */
   try{
@@ -5876,6 +5894,20 @@ function seleccionarProductoTarjeta(key, clave){
   document.getElementById('f_'+key).value = clave;
   onProductoSelChange(key);
 }
+/* v212: búsqueda tolerante de código de barras (ceros a la izquierda, códigos de 12 dígitos sin verificador, EAN-8/UPC-E) + aviso si el código no está en el catálogo */
+function buscarProductoPorBarcode(val){
+  const n = String(val||'').replace(/\D/g,''); if(!n) return null;
+  const sinCeros = x=>String(x).replace(/^0+/,'');
+  const cat = APP_DATA.catalogo_productos;
+  return cat.find(p=>p.barcode===n) || cat.find(p=>p.barcode && sinCeros(p.barcode)===sinCeros(n))
+    || cat.find(p=>p.barcode && p.barcode.length===12 && n.length===13 && n.startsWith(p.barcode))
+    || cat.find(p=>p.barcode && n.length===12 && p.barcode.length===13 && p.barcode.startsWith(n)) || null;
+}
+let _scanAvisoCod = '', _scanAvisoT = 0;
+function avisoCodigoDesconocido(val){
+  const ahora = Date.now(); if(val===_scanAvisoCod && ahora-_scanAvisoT<4000) return; _scanAvisoCod = val; _scanAvisoT = ahora;
+  toast('Leí el código '+val+' pero no está en el catálogo. Elige el producto de la lista o de las fotos (avísale a Ale para agregarlo).', 6000);
+}
 let scannerStream = null;
 async function toggleScanner(key){
   const wrap = document.getElementById('scan_'+key);
@@ -5887,14 +5919,15 @@ async function toggleScanner(key){
       const video = document.getElementById('vid_'+key);
       video.srcObject = scannerStream;
       await video.play();
-      const detector = new BarcodeDetector({formats:['ean_13','upc_a','code_128']});
+      const detector = new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf']});
       const tick = async () => {
         if(wrap.classList.contains('hidden')) return;
         try{
           const codes = await detector.detect(video);
           if(codes.length){
             const val = codes[0].rawValue;
-            const prod = APP_DATA.catalogo_productos.find(p=>p.barcode===val);
+            const prod = buscarProductoPorBarcode(val);
+            if(!prod) avisoCodigoDesconocido(val);
             if(prod){
               document.getElementById('f_'+key+'_familia').value = prod.familia;
               onFamiliaChange(key);
@@ -7992,14 +8025,15 @@ async function toggleScannerLinea(lineId){
       const video = document.getElementById('tvid_'+lineId);
       video.srcObject = ticketScanStream;
       await video.play();
-      const detector = new BarcodeDetector({formats:['ean_13','upc_a','code_128']});
+      const detector = new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf']});
       const tick = async () => {
         if(wrap.classList.contains('hidden')) return;
         try{
           const codes = await detector.detect(video);
           if(codes.length){
             const val = codes[0].rawValue;
-            const prod = APP_DATA.catalogo_productos.find(p=>p.barcode===val);
+            const prod = buscarProductoPorBarcode(val);
+            if(!prod) avisoCodigoDesconocido(val);
             if(prod){
               toast('Producto detectado: ' + prod.nombre);
               closeScannerLinea(lineId);
@@ -15882,7 +15916,7 @@ function hubEstiloFoto(type){
 function renderHubEjecutar(){
   window._pasoActual='ejecutar'; if(window._paso) window._paso('ejecutar: inicio');
   try{ _renderHubEjecutar(); if(window._paso) window._paso('ejecutar: listo'); }
-  catch(e){ console.error(e); try{ localStorage.removeItem(CHECKIN_KEY); _renderHubEjecutar(); }catch(e2){ console.error(e2); } }
+  catch(e){ console.error(e); try{ window._hubErrEj = e && e.message; toast('⚠️ Error al abrir Ejecutar: '+(e&&e.message)+' — avísale a Ale con este texto.', 9000); }catch(e3){} try{ _renderHubEjecutar(); }catch(e2){ console.error(e2); } }
 }
 function _renderHubEjecutar(){
   const ci = getCheckin();
