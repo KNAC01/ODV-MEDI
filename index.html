@@ -1392,6 +1392,18 @@ table.sg-t.ctl th{font-size:9px;padding:4px 4px;white-space:normal;line-height:1
     </section>
 
     <!-- ---------- REPORTES (Supervisor+) ---------- -->
+    <section class="view" id="view-gastosdemo">
+      <div class="bloque-tag bloque-retro">Retroalimentación</div>
+      <h2 class="section-title">💳 Gastos de demos (tarjeta)</h2>
+      <div class="card" style="padding:12px 14px; margin-bottom:12px; font-size:13px;">
+        <p style="margin:0 0 8px;">Aquí se suben <b>a mano</b> los gastos de la tarjeta de demos que no quedaron capturados como ticket en el celular (personas sin celular o que no lo subieron). Se cargan con el Excel de conciliación (hoja <b>Gastos</b>: Id cargo, Usuario, Fecha, Hora, Comercio, Cadena, Monto).</p>
+        <p style="margin:0 0 8px; color:var(--ink-soft); font-size:12px;"><b>Sin duplicados:</b> antes de guardar, la app compara cada cargo contra los tickets que ya existen (misma persona, monto igual ±$0.50 y fecha a ±3 días) y contra cargos ya cargados antes (mismo Id). Los que coinciden se quitan solos y te los lista.</p>
+        <button class="btn" onclick="document.getElementById('gdImpInput').click()">📥 Subir Excel de gastos de tarjeta</button>
+        <input type="file" id="gdImpInput" accept=".xlsx,.xls" style="display:none" onchange="gdImportarExcel(this)">
+        <button class="btn btn-ghost" onclick="abrirDeshacerGastos()" title="Borra gastos cargados desde tarjeta (por persona)">↩️ Deshacer gastos de tarjeta</button>
+      </div>
+      <div id="gdResumen"></div>
+    </section>
     <section class="view" id="view-reportes">
       <div class="bloque-tag bloque-retro">Retroalimentación</div>
       <h2 class="section-title">Reportes del equipo</h2>
@@ -3984,6 +3996,7 @@ const ALL_TABS = [
   {key:'cumpprioridades', label:'Prioridades y tareas',            perfiles:TODOS_PERFILES, vista:{escritorio:true, celular:true},  bloque:'retro'},
   {key:'bono',          label:'Bono',                              perfiles:TODOS_PERFILES, vista:{escritorio:true, celular:true},  bloque:'retro'},
   {key:'kpis',          label:'Kardex',                            perfiles:TODOS_PERFILES, vista:{escritorio:true, celular:true},  bloque:'retro'},
+  {key:'gastosdemo',    label:'Gastos de demos (tarjeta)',         perfiles:NO_EMBAJADOR,   vista:{escritorio:true, celular:false}, bloque:'retro'},
   {key:'reportes',      label:'Reportes del equipo',               perfiles:NO_EMBAJADOR,   vista:{escritorio:true, celular:false}, bloque:'retro'},
   {key:'proxcaducar',  label:'Próximos a caducar',                perfiles:NO_EMBAJADOR,   vista:{escritorio:true, celular:false}, bloque:'retro'},
   {key:'vacaciones',    label:'Vacaciones',                        perfiles:TODOS_PERFILES, vista:{escritorio:true, celular:true},  bloque:'retro'},
@@ -4150,7 +4163,7 @@ const AV_GRUPOS = [['Check-in / out',['entrada_tienda','salida_tienda'],'#3a3e19
 
 function avMin(d){
   const f = d.foto, n1 = Array.isArray(f) ? f.filter(Boolean).length : (f ? 1 : 0), n2 = Array.isArray(d.fotos) ? d.fotos.length : 0;
-  return {id:d.id, tipo:d.tipo, usuario:d.usuario, persona:d.persona, fecha_registro:d.fecha_registro, tienda:d.tienda, cadena:d.cadena, geo_estado:d.geo_estado, clave:d.clave, fecha_caducidad:d.fecha_caducidad, piezas:d.piezas, seguimiento:d.seguimiento, caducado:d.caducado, piezas_caducadas:d.piezas_caducadas, total:d.total, ticket:d.ticket, facturado:d.facturado, fotoUrl:(Array.isArray(d.foto)&&typeof d.foto[0]==='string'&&/^http/.test(d.foto[0]))?d.foto[0]:'', es_prueba:d.es_prueba, lineas:(Array.isArray(d.lineas)?d.lineas.map(l=>({tipo:l.tipo, detalle:l.detalle, costo:l.costo})):undefined), foto_n:n1+n2+(d._fotos_solo_en_la_nube?1:0)};
+  return {id:d.id, tipo:d.tipo, usuario:d.usuario, persona:d.persona, fecha_registro:d.fecha_registro, tienda:d.tienda, cadena:d.cadena, geo_estado:d.geo_estado, clave:d.clave, fecha_caducidad:d.fecha_caducidad, piezas:d.piezas, seguimiento:d.seguimiento, caducado:d.caducado, piezas_caducadas:d.piezas_caducadas, total:d.total, ticket:d.ticket, facturado:d.facturado, manual:d.manual, gasto_manual:d.gasto_manual, fotoUrl:(Array.isArray(d.foto)&&typeof d.foto[0]==='string'&&/^http/.test(d.foto[0]))?d.foto[0]:'', es_prueba:d.es_prueba, lineas:(Array.isArray(d.lineas)?d.lineas.map(l=>({tipo:l.tipo, detalle:l.detalle, costo:l.costo})):undefined), foto_n:n1+n2+(d._fotos_solo_en_la_nube?1:0)};
 }
 function avPintaEstado(){
   const el = document.getElementById('avEstado'); if(!el) return; const E = AV.est;
@@ -4640,6 +4653,7 @@ function showView(key, btnEl){
   if(btnEl) btnEl.classList.add('active');
   else { const tabs = tabsVisiblesParaMi(); const idx = tabs.findIndex(t=>t.key===key); const btns = [...document.querySelectorAll('nav.tabs button')]; if(idx>=0 && btns[idx]) btns[idx].classList.add('active'); }
   toggleMobileNav(false); // si el menú móvil estaba abierto, se cierra al elegir una sección
+  if(key==='gastosdemo') renderGastosDemo();
   if(key==='reportes') renderReportes();
   if(key==='proxcaducar') renderProxCaducar();
   if(key==='seguimiento') renderSeguimiento();
@@ -7743,6 +7757,85 @@ async function dmEjecutar(){
   }catch(e){ toast('⚠️ No se pudo deshacer: '+e.message, 6500); if(btn){ btn.disabled=false; btn.textContent='Deshacer seleccionadas'; } }
 }
 
+/* v218: Gastos de demos (tarjeta) — carga manual con detección de duplicados. Flag propio gasto_manual (NO "manual", para no mezclarse con visitas ni con asistencia). */
+function _gdMan(){ return getCapturas().filter(c=>c && c.tipo==='gasto_ticket' && c.gasto_manual===true); }
+function renderGastosDemo(){
+  const box=document.getElementById('gdResumen'); if(!box) return;
+  const man=_gdMan(), vis=new Set(equipoVisibleParaMi().map(u=>u.usuario)), m=man.filter(c=>vis.has(c.usuario));
+  const todos=getCapturas().filter(c=>c && c.tipo==='gasto_ticket' && vis.has(c.usuario));
+  const sum=a=>a.reduce((x,c)=>x+(parseFloat(c.total)||0),0);
+  const por=new Map(); todos.forEach(c=>{ const o=por.get(c.usuario)||{n:String(c.persona||c.usuario),t:0,tn:0,m:0,mn:0}; const v=parseFloat(c.total)||0; o.t+=v; o.tn++; if(c.gasto_manual===true){ o.m+=v; o.mn++; } por.set(c.usuario,o); });
+  const filas=[...por.values()].sort((a,b)=>b.t-a.t).map(o=>`<tr><td>${pcEsc(nombreCorto(o.n))}</td><td class="num">${o.tn}</td><td class="num">${fmtMoney?fmtMoney(o.t):'$'+o.t.toFixed(2)}</td><td class="num">${o.mn}</td><td class="num">${fmtMoney?fmtMoney(o.m):'$'+o.m.toFixed(2)}</td></tr>`).join('');
+  const f$=v=>'$'+Math.round(v).toLocaleString('es-MX');
+  box.innerHTML=`<div class="row" style="margin-bottom:12px;"><div class="card kpi"><div class="label">Tickets / gastos (todos)</div><div class="value">${todos.length}</div><div style="font-size:12px;">${f$(sum(todos))}</div></div>
+    <div class="card kpi"><div class="label">De ellos, cargados a mano (tarjeta)</div><div class="value">${m.length}</div><div style="font-size:12px;">${f$(sum(m))}</div></div></div>
+    <div class="card" style="padding:10px 14px;"><div style="font-weight:700; margin-bottom:6px;">Por persona</div><div class="table-scroll"><table><thead><tr><th>Persona</th><th class="num"># gastos</th><th class="num">Total</th><th class="num"># a mano</th><th class="num">Total a mano</th></tr></thead><tbody>${filas||'<tr><td colspan="5" class="empty-state">Sin gastos todavía.</td></tr>'}</tbody></table></div></div>`;
+}
+function _gdCadena(t){ t=String(t||'').toUpperCase(); if(/SAMS/.test(t)) return 'SAMS'; if(/CITY MARKET|FRESKO|LA COMER|SUMESA/.test(t)) return 'LA COMER'; if(/HEB|H-E-B/.test(t)) return 'HEB'; if(/WM|WAL ?MART|WALMART|SUPERC|BODEGA AURRERA|SC |WE /.test(t)) return 'WALMART'; return ''; }
+async function gdImportarExcel(input){
+  try{
+    const f=input.files&&input.files[0]; if(!f) return; input.value='';
+    if(!['Supervisor','Coordinador','Admin'].includes(currentUser.perfil)){ toast('Solo supervisión / administración puede cargar gastos.'); return; }
+    if(!(await cargarXLSX())){ toast('No pude cargar el lector de Excel (¿sin internet?)', 6000); return; }
+    const wb=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:true});
+    const hoja=wb.Sheets['Gastos']||wb.Sheets[wb.SheetNames[0]];
+    const rows=XLSX.utils.sheet_to_json(hoja,{raw:true,defval:''});
+    const arr=getCapturas();
+    const tickets=arr.filter(c=>c && c.tipo==='gasto_ticket' && c.fecha_registro);
+    const ids=new Set(arr.map(c=>c && c.id));
+    const nuevas=[], dups=[], errores=[]; const vistosId=new Set();
+    rows.forEach((r,i)=>{
+      const idc=String(r['Id cargo']||'').trim(); const us=String(r['Usuario']||'').trim(); const u=APP_DATA.equipo.find(x=>x.usuario===us);
+      const fe=_cmFecha(r['Fecha']); let he=_cmHora(r['Hora'])||'12:00'; const monto=parseFloat(String(r['Monto']).replace(/[$,\s]/g,''));
+      const com=String(r['Comercio']||'').trim(); const cad=String(r['Cadena']||'').trim()||_gdCadena(com);
+      if(!u){ errores.push(`fila ${i+2}: usuario "${us}" no existe`); return; }
+      if(!fe||!isFinite(monto)||monto<=0){ errores.push(`fila ${i+2}: falta fecha o monto`); return; }
+      const id='tj_'+(idc||(us+fe+monto+com)).replace(/[^A-Za-z0-9_-]/g,'');
+      if(ids.has(id) || vistosId.has(id)){ dups.push({us,fe,monto,com,por:'ya cargado antes'}); return; }
+      const d0=new Date(fe+'T12:00:00').getTime();
+      const igual=tickets.find(c=>c.usuario===us && Math.abs((parseFloat(c.total)||0)-monto)<=0.51 && Math.abs(new Date(fechaLocal(c.fecha_registro)+'T12:00:00').getTime()-d0)<=3*86400000);
+      if(igual){ dups.push({us,fe,monto,com,por:'ya hay un ticket de ese monto ('+fechaLocal(igual.fecha_registro)+')'}); return; }
+      vistosId.add(id);
+      nuevas.push({id, tipo:'gasto_ticket', usuario:us, persona:u.nombre, fecha_registro:new Date(fe+'T'+he+':00-06:00').toISOString(), tienda:'Cargo tarjeta: '+com, cadena:cad, foto:[], total:monto.toFixed(2), facturado:false,
+        lineas:[{tipo:'Insumo', detalle:'Cargo tarjeta: '+com, costo:monto.toFixed(2)}], ticket:{comercio:com, folio:idc, fecha_ticket:fe, total_ticket:monto.toFixed(2)},
+        gasto_manual:true, origen_manual:'tarjeta', capturado_por:currentUser.usuario, capturado_por_nombre:currentUser.nombre, motivo_manual:'Conciliación tarjeta demos',
+        notas:'✍️ Gasto cargado a mano desde estado de tarjeta ('+nombreCorto(currentUser.nombre)+')'});
+    });
+    if(!nuevas.length){ toast('No hay gastos nuevos: '+dups.length+' ya estaban'+(errores.length?' · '+errores.length+' con error':''), 7000); window._gdUlt={dups,errores}; return; }
+    const tot=nuevas.reduce((a,c)=>a+parseFloat(c.total),0);
+    const msg=`Se van a subir ${nuevas.length} gasto(s) por $${tot.toFixed(2)}.\n\n`+
+      (dups.length?`Se quitan ${dups.length} que ya existían (duplicados):\n`+dups.slice(0,12).map(d=>`• ${d.us} ${d.fe} $${d.monto.toFixed(2)} — ${d.por}`).join('\n')+(dups.length>12?`\n… y ${dups.length-12} más`:'')+'\n\n':'Ninguno estaba duplicado.\n\n')+
+      (errores.length?`Con error (no se suben): ${errores.length}\n`+errores.slice(0,5).join('\n')+'\n\n':'')+'¿Confirmas?';
+    confirmarPersonalizado(msg,()=>{
+      const a2=getCapturas(); nuevas.forEach(c=>a2.push(c)); saveCapturas(a2);
+      toast(`Listo: ${nuevas.length} gasto(s) cargados por $${tot.toFixed(2)}.`+(dups.length?` (${dups.length} omitidos por duplicado)`:''), 8000);
+      try{ renderGastosDemo(); }catch(e){} try{ renderReportes(); }catch(e){}
+    });
+  }catch(e){ toast('⚠️ No se pudo leer el Excel: '+e.message, 7000); }
+}
+function abrirDeshacerGastos(){
+  const vis=new Set(equipoVisibleParaMi().map(u=>u.usuario)); const man=_gdMan().filter(c=>vis.has(c.usuario));
+  if(!man.length){ toast('No hay gastos cargados desde tarjeta.'); return; }
+  const por=new Map(); man.forEach(c=>{ const o=por.get(c.usuario)||{n:0,t:0,nom:c.persona||c.usuario}; o.n++; o.t+=parseFloat(c.total)||0; por.set(c.usuario,o); });
+  const filas=[...por.entries()].sort((a,b)=>String(a[1].nom).localeCompare(String(b[1].nom))).map(([us,o])=>`<label style="display:flex; gap:8px; padding:7px 4px; border-bottom:1px solid var(--line,#eee); font-size:13px;"><input type="checkbox" class="dgChk" value="${pcEsc(us)}" checked><span><b>${pcEsc(nombreCorto(o.nom))}</b> · ${o.n} gasto(s) · $${o.t.toFixed(2)}</span></label>`).join('');
+  document.getElementById('modalBody').innerHTML=`<button class="close-x" onclick="closeModal()">✕</button><h2 style="margin-top:0;">↩️ Deshacer gastos de tarjeta</h2><p style="font-size:12.5px; color:var(--ink-soft);">Borra SOLO los gastos cargados a mano desde la tarjeta (aquí y en la nube). Los tickets reales del celular no se tocan.</p>
+    <div style="max-height:46vh; overflow:auto; border:1px solid var(--line,#e6e6d8); border-radius:8px; padding:2px 8px;">${filas}</div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Cancelar</button><button class="btn" id="dgBtn" style="background:var(--bad,#b3382c); color:#fff;" onclick="dgEjecutar()">Deshacer seleccionados</button></div>`;
+  document.getElementById('modalBg').classList.add('open');
+}
+async function dgEjecutar(){
+  const us=new Set([...document.querySelectorAll('.dgChk:checked')].map(x=>x.value)); if(!us.size){ toast('Marca al menos una persona.'); return; }
+  const btn=document.getElementById('dgBtn'); if(btn){ btn.disabled=true; btn.textContent='Borrando…'; }
+  try{
+    const vis=new Set(equipoVisibleParaMi().map(u=>u.usuario)); const obj=_gdMan().filter(c=>c.id && us.has(c.usuario) && vis.has(c.usuario));
+    const res=await Promise.all(obj.map(c=>borrarDeColeccion('capturas_medi', c.id).then(r=>({r,c}))));
+    const ok=new Set(res.filter(x=>x.r && x.r.ok).map(x=>x.c.id)); const resto=_capturasCache.filter(c=>!(c && ok.has(c.id)));
+    _capturasCache=resto; guardarLocalStorageSeguro(STORAGE_KEY, resto); closeModal();
+    const fall=obj.length-ok.size; toast(fall?`⚠️ Se deshicieron ${ok.size} de ${obj.length}; ${fall} no se pudieron borrar en la nube.`:`Listo: ${ok.size} gasto(s) deshechos.`, 7000);
+    try{ renderGastosDemo(); }catch(e){} try{ renderReportes(); }catch(e){}
+  }catch(e){ toast('⚠️ No se pudo deshacer: '+e.message, 6500); if(btn){ btn.disabled=false; btn.textContent='Deshacer seleccionados'; } }
+}
+
 /* v214: importar capturas manuales desde Excel. Hoja "Visitas": Usuario, Fecha, # Tienda, Cadena, Tienda, Hora entrada, Hora salida, Motivo, Comentario. Hoja "Incidencias": Usuario, Tipo, Desde, Hasta, Nota */
 function _cmHora(v){
   if(v===null||v===undefined||v==='') return '';
@@ -8983,7 +9076,7 @@ function renderCumplimiento(){
   window.render_cumpIncumplimientoBody();
 
   /* v192: Inasistencia = día con ruta planeada en el que la persona NO capturó nada (ni en su tienda ni en otra). Ir a otra tienda cuenta como asistencia. */
-  const capsDiaAny = new Set(capturas.filter(c=>c.fecha_registro).map(c=>c.usuario+'|'+fechaLocal(c.fecha_registro)));
+  const capsDiaAny = new Set(capturas.filter(c=>c.fecha_registro && !c.gasto_manual).map(c=>c.usuario+'|'+fechaLocal(c.fecha_registro)));
   const diasPlan = new Map();
   plan.forEach(a=>{ const k=a.usuario+'|'+a.fecha; let o=diasPlan.get(k); if(!o){ o={usuario:a.usuario, nombre:a.nombre, fecha:a.fecha, tiendas:[], cadenas:new Set()}; diasPlan.set(k,o); } o.tiendas.push(a.tienda); if(a.cadena) o.cadenas.add(a.cadena); });
   /* v211: Incapacidad / Permiso / Falta registrados en la asignación NO afectan cumplimiento de ruta, pero SÍ restan asistencia */
@@ -16480,7 +16573,7 @@ function sgAsis(M, uf, desde, hasta){
   const plan = new Map();   // usuario|fecha -> Set(tiendas programadas)
   getRutas().forEach(a=>{ if(a.tipo!=='visita' || !a.tienda || a.fecha<d0 || a.fecha>h || (uf && !uf(a.usuario))) return; const k=a.usuario+'|'+a.fecha; if(!plan.has(k)) plan.set(k,new Set()); plan.get(k).add(a.tienda); });
   getRutas().forEach(a=>{ if(!TIPOS_RESTAN_ASISTENCIA.has(a.tipo) || a.fecha<d0 || a.fecha>h || (uf && !uf(a.usuario))) return; const k=a.usuario+'|'+a.fecha; if(!plan.has(k)) plan.set(k,new Set()); });   /* v211 */
-  if(!M.capsAll) M.capsAll = sgCapsTodas().filter(c=>c && c.usuario && c.fecha_registro);
+  if(!M.capsAll) M.capsAll = sgCapsTodas().filter(c=>c && c.usuario && c.fecha_registro && !c.gasto_manual);
   if(!M.capsDia){ M.capsDia = new Map(); M.capsAll.forEach(c=>{ const k=c.usuario+'|'+M.capDia(c); let e=M.capsDia.get(k); if(!e){ e=new Set(); M.capsDia.set(k,e); } if(c.tienda) e.add(c.tienda); }); }
   if(!M.capsDiaMan){ M.capsDiaMan = new Map(); M.capsAll.forEach(c=>{ const k=c.usuario+'|'+M.capDia(c); let o=M.capsDiaMan.get(k); if(!o){ o={m:0,r:0,me:0}; M.capsDiaMan.set(k,o); } if(c.manual===true){ o.m++; if(c.tipo==='entrada_tienda') o.me++; } else o.r++; }); }   /* v217: captura manual vs real */
   let lab=0, trab=0, cambioTiendas=0, cambioDias=0, manDias=0, manCaps=0; const sin=[], cambios=[];
@@ -16926,6 +17019,7 @@ function sgCostoDegustarHtml(M){
   const tk = M.caps.filter(x=>x.tipo==='gasto_ticket' && us.has(x.usuario));
   const gMes = tk.filter(x=>enP(x,fMes,M.t0)).reduce((a,x)=>a+(parseFloat(x.total)||0),0), gSem = tk.filter(x=>enP(x,M.f0,M.t0)).reduce((a,x)=>a+(parseFloat(x.total)||0),0);
   const diasW = (f,t)=>{ const st = new Set(); M.caps.forEach(x=>{ if(us.has(x.usuario) && x.fecha_registro){ const d = M.capDia(x); if(d>=f && d<=t) st.add(x.usuario+'|'+d); } }); return st.size; };
+  const gMesMan = tk.filter(x=>enP(x,fMes,M.t0) && x.gasto_manual===true), gMesManT = gMesMan.reduce((a,x)=>a+(parseFloat(x.total)||0),0), gMesManN = gMesMan.length, gMesN = tk.filter(x=>enP(x,fMes,M.t0)).length;
   const chD = sgCharolas(M);
   const dM = diasW(fMes,M.t0), dS = diasW(M.f0,M.t0);
   const estMes = dM*SG_MAT_EPP_DIA + chD.mes*SG_MAT_CON_CHAR, estSem = dS*SG_MAT_EPP_DIA + chD.sem*SG_MAT_CON_CHAR;
@@ -16934,7 +17028,7 @@ function sgCostoDegustarHtml(M){
   const mat = usaReal ? matReal : estMes, matMes = mat, matSem = usaReal ? matReal/nSemP : estSem;
   const totMes = nomMes+gMes+matMes, totSem = nomSem+gSem+matSem;
   const I = sgInvCalc(M,'','so','Degustación'), ch = sgCharolas(M);
-  window._sgCD = {dM,dS,totMes,totSem,nomMes,nomSem,gMes,gSem,matMes,matSem,usaReal,sellMes:I.T.sellMes,sellSem:I.T.sellSem,sellMesSI:I.T.sellMesSI,sellSemSI:I.T.sellSemSI,n:P.length};
+  window._sgCD = {gMesManT,gMesManN,gMesN,dM,dS,totMes,totSem,nomMes,nomSem,gMes,gSem,matMes,matSem,usaReal,sellMes:I.T.sellMes,sellSem:I.T.sellSem,sellMesSI:I.T.sellMesSI,sellSemSI:I.T.sellSemSI,n:P.length};
   const est = filas.filter(f=>f.est);
   const prom = sgInvPers(M,'','Promotoría');
   const pct = (a,b)=> b>0 ? (Math.round(a/b*1000)/10).toLocaleString('es-MX')+'%' : '—';
@@ -16943,7 +17037,7 @@ function sgCostoDegustarHtml(M){
   return `<div class="sg-sec" style="margin-top:14px;">🥄 Lo que cuesta degustar <small>(solo degustación + híbrido · periodo S${M.weeks[0]}–S${M.sem} = ${diasVent} días · semana S${M.sem})</small></div>
   <div class="sg-two2"><div><table class="av-tb" style="width:100%"><thead><tr><th>Rubro</th><th>Semana</th><th>Periodo</th></tr></thead><tbody>
     ${row(`Nómina de ${filas.length} personas`, nomSem, nomMes, `sueldo + prestaciones + carga social + vales · ${sgM(nomMens)} al mes`)}
-    ${row('Gastos de degustación (tickets)', gSem, gMes, 'insumos y producto que compran con ticket')}
+    ${row('Gastos de degustación (tickets)', gSem, gMes, 'insumos y producto que compran con ticket'+(gMesManN?` · ✍️ ${gMesManN} cargados a mano de la tarjeta: ${sgM(gMesManT)}`:''))}
     <tr><td>Gastos de material ${usaReal?'':'<span class="av-na">(estimado)</span>'}<br><small style="color:var(--ink-soft)">${usaReal?'monto real capturado':`${sgN(dM)} días trabajados × $${SG_MAT_EPP_DIA.toFixed(2)} + ${sgN(chD.mes)} charolas × $${SG_MAT_CON_CHAR.toFixed(2)}`}</small><br><small style="color:var(--ink-soft)">monto real del periodo, si ya lo tienes:</small> ${matIn}</td><td class="num">${sgM(matSem)}</td><td class="num"><b>${sgM(matMes)}</b></td></tr>
     <tr style="background:var(--surface-2)"><td><b>COSTO DE DEGUSTAR</b></td><td class="num"><b>${sgM(totSem)}</b></td><td class="num"><b>${sgM(totMes)}</b></td></tr>
     </tbody></table>
@@ -17057,7 +17151,7 @@ function sgSlideResumen(M, CAD){
   const cdHtml = sgCostoDegustarHtml(M), CD = window._sgCD;
   const d1 = v=>(v==null||!isFinite(v))?'—':(Math.round(v*10)/10).toLocaleString('es-MX')+'%';
   const mes$ = v=>(v==null||!isFinite(v))?'—':sgM(v);
-  const cdCard = CD ? `<div><span>COSTO DE DEGUSTAR · nómina demo + tickets + material</span><b>${mes$(CD.totMes)}</b><em>en el mes S${M.weeks[0]}–S${M.sem} · promedio <b style="font-size:inherit!important">${mes$(CD.dM>0?CD.totMes/CD.dM:null)}</b> por día-demo (${sgN(CD.dM)} días trabajados) · <b style="font-size:inherit!important">${mes$(CD.n>0?CD.totMes/CD.n*I.diasMes/I.diasVent:null)}</b> por demo al mes<br>nómina ${mes$(CD.nomMes)} · tickets ${mes$(CD.gMes)} · material${CD.usaReal?'':' est.'} ${mes$(CD.matMes)}<br>= <b style="font-size:inherit!important">${d1(sgPct(CD.totMes,CD.sellMesSI))}</b> del sell out a costo facturado (semana ${d1(sgPct(CD.totSem,CD.sellSemSI))})</em></div>` : null;
+  const cdCard = CD ? `<div><span>COSTO DE DEGUSTAR · nómina demo + tickets + material</span><b>${mes$(CD.totMes)}</b><em>en el mes S${M.weeks[0]}–S${M.sem} · promedio <b style="font-size:inherit!important">${mes$(CD.dM>0?CD.totMes/CD.dM:null)}</b> por día-demo (${sgN(CD.dM)} días trabajados) · <b style="font-size:inherit!important">${mes$(CD.n>0?CD.totMes/CD.n*I.diasMes/I.diasVent:null)}</b> por demo al mes<br>nómina ${mes$(CD.nomMes)} · tickets ${mes$(CD.gMes)} (${CD.gMesN} tickets)${CD.gMesManN?` · <b style="font-size:inherit!important">✍️ de ellos ${CD.gMesManN} cargados a mano de la tarjeta: ${mes$(CD.gMesManT)}</b>`:''} · material${CD.usaReal?'':' est.'} ${mes$(CD.matMes)}<br>= <b style="font-size:inherit!important">${d1(sgPct(CD.totMes,CD.sellMesSI))}</b> del sell out a costo facturado (semana ${d1(sgPct(CD.totSem,CD.sellSemSI))})</em></div>` : null;
   const inv = `<div class="sg-inv lg"><div><span>NÓMINA / SELL OUT (a costo facturado)</span><b>${d1(sgPct(I.T.nSem,I.T.sellSemSI))}</b><em>semana · mes S${M.weeks[0]}–S${M.sem}: <b style="font-size:inherit!important">${d1(sgPct(I.T.nMes,I.T.sellMesSI))}</b> · ${sgM(I.T.nMes)} en el mes<br>sell out a precio sell in: ${sgM(I.T.sellMesSI)} en el mes</em></div>${cdCard||`<div><span>GASTO DE DEGUSTACIÓN / SELL OUT</span><b>${(v=>v==null||!isFinite(v)?'—':(Math.round(v*10)/10).toLocaleString('es-MX')+'%')(sgPct(I.T.gS,I.T.sellSem))}</b><em>semana · mes: <b style="font-size:inherit!important">${(v=>v==null||!isFinite(v)?'—':(Math.round(v*10)/10).toLocaleString('es-MX')+'%')(sgPct(I.T.gM,I.T.sellMes))}</b> · ${sgM(I.T.gM)} en el mes</em></div>`}<div><span>INVERSIÓN / SELL OUT</span><b>${sgP(sgPct(I.T.iSem,I.T.sellSem),1)}</b><em>semana · mes: <b style="font-size:inherit!important">${sgP(sgPct(I.T.iMes,I.T.sellMes),1)}</b> · $${I.T.iSem>0?sgN(I.T.sellSem/I.T.iSem,2):'—'} de sell out por cada $1</em></div><div class="si"><span>ESCENARIO SELL IN (a costo facturado)</span><b>${sgP(sgPct(I.T.iSem,I.T.sellSemSI),1)}</b><em>semana · mes: <b style="font-size:inherit!important">${sgP(sgPct(I.T.iMes,I.T.sellMesSI),1)}</b> · rentabilidad mes ${sgP(I.T.rentMes,0)}</em></div></div>${sgGastoNota()}`;
   const tiendasVac = new Set(); vacs.forEach(p=>p.keys.forEach(k=>tiendasVac.add(k)));
   const notaMix = `<b>Distribución vs mix:</b> distribución = % de combinaciones objetivo (tienda-código) con venta · mix con inventario = % con piezas hoy en tienda (menor = quiebres, surtir; mayor = producto parado). Objetivo ${SG_OBJ_DIST}%.`;
