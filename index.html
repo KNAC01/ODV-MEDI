@@ -1185,6 +1185,7 @@ table.sg-t.ctl th{font-size:9px;padding:4px 4px;white-space:normal;line-height:1
         <button class="btn btn-ghost" onclick="reenviarRutasNube()" title="Vuelve a subir a la nube todas las rutas de este dispositivo para que le lleguen al equipo">☁️ Reenviar rutas al equipo</button>
         <input type="file" id="rutaImpInput" accept=".xlsx,.xlsm,.xls" multiple style="display:none" onchange="impArchivosElegidos(this)">
         <button class="btn btn-ghost" onclick="abrirIncidenciaRuta()" title="Marca días de incapacidad, permiso, falta o vacación para una persona">🩺 Registrar incidencia</button>
+        <button class="btn btn-ghost" onclick="abrirCapturaManual()" title="Registra a mano las visitas de alguien que no pudo capturar en su celular">✍️ Captura manual de visitas</button>
         <button class="btn btn-ghost" style="color:var(--bad); border-color:#e3b3ad;" onclick="borrarTodaLaSemana()">🗑️ Borrar todo (esta vista)</button>
         <span id="rutaSaveStatus" style="font-size:12px; color:var(--ink-soft);"></span>
       </div>
@@ -7220,7 +7221,7 @@ async function sellarConGeo(b64){
   try{ return {b64: await sellarFoto(b64, lineas, color), meta}; }
   catch(e){ return {b64, meta}; }
 }
-const GEO_ETIQUETA = {ok:'📍 En tienda', lejos:'⚠️ Fuera de zona', sin_ubicacion:'📵 Sin ubicación', sin_referencia:'📍 Sin referencia'};
+const GEO_ETIQUETA = {ok:'📍 En tienda', lejos:'⚠️ Fuera de zona', sin_ubicacion:'📵 Sin ubicación', sin_referencia:'📍 Sin referencia', manual:'✍️ Captura manual'};
 function resumenGeo(metas){
   const arr = (metas||[]).filter(Boolean);
   if(!arr.length) return null;
@@ -7621,6 +7622,156 @@ function irGuardar(){
   closeModal();
   saveRutas(arr); renderRuta(); try{ renderCalendario(); }catch(e){}
   toast(`Listo: ${dias.length} día(s) de ${(INC_TIPOS_RUTA.find(t=>t[0]===tipo)||[])[1]||tipo} para ${nombreCorto(u.nombre)}.`, 6000);
+}
+
+/* ---------- v214: Captura manual de visitas (para quien no pudo capturar en su celular) ---------- */
+const CM_MOTIVOS = ['Falla del celular / app','Sin datos o internet','Se cerró la app y no pudo registrar','No tenía celular ese día','Se le olvidó registrar','Otro'];
+function abrirCapturaManual(pre){
+  if(!['Supervisor','Coordinador','Admin'].includes(currentUser.perfil)){ toast('Solo supervisión / administración puede capturar a mano.'); return; }
+  if(typeof pre!=='string') pre='';
+  const vis = equipoVisibleParaMi().slice().sort((x,y)=>x.nombre.localeCompare(y.nombre));
+  const opts = vis.map(u=>`<option value="${u.usuario}"${u.usuario===pre?' selected':''}>${pcEsc(nombreCorto(u.nombre))} (${u.usuario})</option>`).join('');
+  const sts = tiendasBuscables().slice().sort((a,b)=>a.tienda.localeCompare(b.tienda));
+  window._cmTiendas = new Map(sts.map(s=>[(s.tienda+' — '+s.cadena).toUpperCase(), s]));
+  const dl = sts.map(s=>`<option value="${pcEsc(s.tienda+' — '+s.cadena)}"></option>`).join('');
+  window._cmN = 0;
+  document.getElementById('modalBody').innerHTML = `<button class="close-x" onclick="closeModal()">✕</button>
+    <h3>✍️ Captura manual de visitas</h3>
+    <p class="d">Para quien no pudo registrar en su celular. Se guarda como <b>Check-in / Check-out de esa persona</b> (cuenta como visita y como asistencia) y queda marcado como <b>captura manual</b> con tu usuario.</p>
+    <div class="form-grid">
+      <div class="field full"><label>Persona *</label><select id="cmPersona"><option value="">Selecciona...</option>${opts}</select></div>
+      <div class="field"><label>Día *</label><input type="date" id="cmFecha" value="${todayISO()}" max="${todayISO()}" onchange="cmRevisarDuplicados()"></div>
+      <div class="field"><label>Motivo *</label><select id="cmMotivo"><option value="">Selecciona...</option>${CM_MOTIVOS.map(m=>`<option>${m}</option>`).join('')}</select></div>
+      <div class="field full"><label>Comentario * <small style="color:var(--ink-soft);">(cómo te avisó / qué pasó)</small></label><input type="text" id="cmNota" placeholder="Ej. Me mandó foto por WhatsApp a las 10:30"></div>
+    </div>
+    <datalist id="cmDL">${dl}</datalist>
+    <div style="margin:10px 0 4px; font-weight:700; font-size:13px;">Tiendas visitadas ese día</div>
+    <div id="cmFilas"></div>
+    <button class="btn btn-ghost" style="margin:6px 0;" onclick="cmAgregarFila()">➕ Otra tienda</button>
+    <p id="cmAviso" style="font-size:12.5px; margin:6px 0; color:var(--warn);"></p>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="document.getElementById('cmImpInput').click()" title="Sube un Excel con las hojas Visitas e Incidencias">📥 Importar desde Excel</button><button class="btn btn-ghost" onclick="closeModal()">Cancelar</button><button class="btn btn-brand" onclick="cmGuardar()">Guardar visitas</button></div>
+    <input type="file" id="cmImpInput" accept=".xlsx,.xls" style="display:none" onchange="cmImportarExcel(this)">`;
+  document.getElementById('modalBg').classList.add('open');
+  document.getElementById('cmPersona').addEventListener('change', cmRevisarDuplicados);
+  cmAgregarFila();
+}
+function cmAgregarFila(){
+  const i = window._cmN++;
+  const d = document.createElement('div'); d.id='cmFila'+i; d.className='form-grid'; d.style.cssText='border:1px solid var(--line); border-radius:10px; padding:8px; margin-bottom:8px;';
+  d.innerHTML = `<div class="field full"><label>Tienda *</label><input type="text" id="cmT${i}" list="cmDL" placeholder="Escribe para buscar..." autocomplete="off"></div>
+    <div class="field"><label>Hora de entrada *</label><input type="time" id="cmE${i}"></div>
+    <div class="field"><label>Hora de salida <small style="color:var(--ink-soft);">(opcional)</small></label><input type="time" id="cmS${i}"></div>
+    ${i>0?`<button class="btn btn-ghost" style="color:var(--bad);" onclick="document.getElementById('cmFila${i}').remove()">🗑️ Quitar</button>`:''}`;
+  document.getElementById('cmFilas').appendChild(d);
+}
+function cmRevisarDuplicados(){
+  const el=document.getElementById('cmAviso'); if(!el) return;
+  const us=document.getElementById('cmPersona').value, f=document.getElementById('cmFecha').value;
+  if(!us||!f){ el.textContent=''; return; }
+  const ya=_capturasCache.filter(c=>c && c.usuario===us && c.fecha_registro && fechaLocal(c.fecha_registro)===f && (c.tipo==='entrada_tienda'||c.tipo==='salida_tienda'));
+  const ent=[...new Set(ya.filter(c=>c.tipo==='entrada_tienda').map(c=>c.tienda))];
+  el.innerHTML = ent.length ? `⚠️ Ese día ya tiene check-in en: <b>${ent.map(pcEsc).join(', ')}</b>. Esas tiendas no se vuelven a registrar.` : '';
+}
+function cmGuardar(){
+  try{
+    const us=document.getElementById('cmPersona').value, f=document.getElementById('cmFecha').value, mot=document.getElementById('cmMotivo').value, nota=document.getElementById('cmNota').value.trim();
+    if(!us){ toast('Falta: Persona'); return; } if(!f){ toast('Falta: Día'); return; } if(!mot){ toast('Falta: Motivo'); return; } if(!nota){ toast('Falta: Comentario'); return; }
+    const u=APP_DATA.equipo.find(x=>x.usuario===us); if(!u) return;
+    const filas=[...document.querySelectorAll('#cmFilas > div')].map(d=>d.id.replace('cmFila',''));
+    const arr=getCapturas(); const nuevas=[]; let dup=0;
+    const yaEnt=new Set(arr.filter(c=>c.usuario===us && c.tipo==='entrada_tienda' && c.fecha_registro && fechaLocal(c.fecha_registro)===f).map(c=>c.tienda));
+    const vistos=new Set();
+    for(const i of filas){
+      const txt=(document.getElementById('cmT'+i).value||'').trim(), he=document.getElementById('cmE'+i).value, hs=document.getElementById('cmS'+i).value;
+      const st=window._cmTiendas.get(txt.toUpperCase());
+      if(!st){ toast('No encuentro la tienda "'+txt+'". Elígela de la lista.'); return; }
+      if(!he){ toast('Falta la hora de entrada de '+st.tienda); return; }
+      if(hs && hs<=he){ toast('La salida de '+st.tienda+' debe ser después de la entrada'); return; }
+      if(yaEnt.has(st.tienda) || vistos.has(st.tienda)){ dup++; continue; }
+      vistos.add(st.tienda);
+      const base={usuario:us, persona:u.nombre, tienda:st.tienda, cadena:st.cadena||'', manual:true, capturado_por:currentUser.usuario, capturado_por_nombre:currentUser.nombre, motivo_manual:mot,
+        notas:`✍️ Captura manual (${nombreCorto(currentUser.nombre)}): ${mot} — ${nota}`};
+      nuevas.push({id:uid(), tipo:'entrada_tienda', fecha_registro:new Date(f+'T'+he+':00-06:00').toISOString(), geo_estado:'manual', ...base});
+      if(hs) nuevas.push({id:uid(), tipo:'salida_tienda', fecha_registro:new Date(f+'T'+hs+':00-06:00').toISOString(), ...base});
+    }
+    if(!nuevas.length){ toast(dup?'Esas tiendas ya tenían check-in ese día.':'Agrega al menos una tienda.'); return; }
+    nuevas.forEach(r=>arr.push(r)); saveCapturas(arr);
+    closeModal();
+    toast(`Listo: ${nuevas.filter(r=>r.tipo==='entrada_tienda').length} visita(s) capturadas a mano para ${nombreCorto(u.nombre)}.`+(dup?` (${dup} ya existía${dup>1?'n':''})`:''), 6500);
+    try{ renderReportes(); }catch(e){} try{ renderRuta(); }catch(e){} try{ renderCumplimiento(); }catch(e){}
+  }catch(e){ toast('⚠️ No se pudo guardar: '+e.message, 6500); }
+}
+
+/* v214: importar capturas manuales desde Excel. Hoja "Visitas": Usuario, Fecha, # Tienda, Cadena, Tienda, Hora entrada, Hora salida, Motivo, Comentario. Hoja "Incidencias": Usuario, Tipo, Desde, Hasta, Nota */
+function _cmHora(v){
+  if(v===null||v===undefined||v==='') return '';
+  if(typeof v==='number'){ const m=Math.round(v*1440); return String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0'); }
+  const m=String(v).trim().match(/^(\d{1,2}):(\d{2})/); return m? m[1].padStart(2,'0')+':'+m[2] : '';
+}
+function _cmFecha(v){
+  if(v instanceof Date) return isoDate(v);
+  if(typeof v==='number'){ const d=new Date(Math.round((v-25569)*86400000)); return d.toISOString().slice(0,10); }
+  const m=String(v||'').trim().match(/^(\d{4})-(\d{2})-(\d{2})/); return m? m[0] : '';
+}
+function _cmBuscarTienda(num, cadena, nombre){
+  const n=num!==''&&num!=null? Math.round(Number(num)) : null; const cad=String(cadena||'').trim().toUpperCase();
+  const all=tiendasBuscables();
+  if(n!=null && !isNaN(n)){ const m=APP_DATA.stores.filter(s=>s.num_tienda!=null && Math.round(s.num_tienda)===n); const x=m.find(s=>String(s.cadena).toUpperCase()===cad)||m[0]; if(x) return x; }
+  const nm=String(nombre||'').trim().toUpperCase(); return all.find(s=>String(s.tienda).toUpperCase()===nm) || null;
+}
+async function cmImportarExcel(input){
+  try{
+    const f=input.files&&input.files[0]; if(!f) return; input.value=''; if(!(await cargarXLSX())){ toast('No pude cargar el lector de Excel (¿sin internet?)', 6000); return; }
+    const wb=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:true});
+    const hojaV=wb.Sheets['Visitas'], hojaI=wb.Sheets['Incidencias'];
+    if(!hojaV && !hojaI){ toast('El Excel debe traer una hoja "Visitas" y/o "Incidencias".', 6500); return; }
+    const visitas=hojaV? XLSX.utils.sheet_to_json(hojaV,{raw:true,defval:''}) : [];
+    const incs=hojaI? XLSX.utils.sheet_to_json(hojaI,{raw:true,defval:''}) : [];
+    const arr=getCapturas(); const planV=[]; const errores=[]; let dup=0;
+    const yaEnt=new Set(arr.filter(c=>c.tipo==='entrada_tienda' && c.fecha_registro).map(c=>c.usuario+'|'+fechaLocal(c.fecha_registro)+'|'+c.tienda));
+    const vistos=new Set();
+    visitas.forEach((r,i)=>{
+      const us=String(r['Usuario']||'').trim(); const u=APP_DATA.equipo.find(x=>x.usuario===us);
+      const fe=_cmFecha(r['Fecha']), he=_cmHora(r['Hora entrada']), hs=_cmHora(r['Hora salida']);
+      if(!u){ errores.push(`Visitas fila ${i+2}: usuario "${us}" no existe`); return; }
+      if(!fe||!he){ errores.push(`Visitas fila ${i+2}: falta fecha u hora de entrada`); return; }
+      const st=_cmBuscarTienda(r['# Tienda'], r['Cadena'], r['Tienda (nombre en la app)']||r['Tienda']);
+      if(!st){ errores.push(`Visitas fila ${i+2}: no encuentro la tienda ${r['# Tienda']||''} ${r['Tienda (nombre en la app)']||''}`); return; }
+      const k=us+'|'+fe+'|'+st.tienda; if(yaEnt.has(k)||vistos.has(k)){ dup++; return; } vistos.add(k);
+      planV.push({u,fe,he,hs,st,mot:String(r['Motivo']||'Otro'),nota:String(r['Comentario']||'').trim()});
+    });
+    const planI=[]; incs.forEach((r,i)=>{
+      const us=String(r['Usuario']||'').trim(); const u=APP_DATA.equipo.find(x=>x.usuario===us); const d=_cmFecha(r['Desde']), h=_cmFecha(r['Hasta']);
+      const tipo=String(r['Tipo']||'incidencia').trim().toLowerCase();
+      if(!u||!d||!h||d>h||!INC_TIPOS_RUTA.some(t=>t[0]===tipo)){ errores.push(`Incidencias fila ${i+2}: revisa usuario, tipo y fechas`); return; }
+      planI.push({u,tipo,d,h,nota:String(r['Nota']||'').trim()});
+    });
+    const msg=`Voy a registrar:\n• ${planV.length} visita(s) capturada(s) a mano${dup?` (${dup} ya existían y se omiten)`:''}\n• ${planI.length} incidencia(s) por rango de fechas`+(errores.length?`\n\n⚠️ ${errores.length} fila(s) con problema (no se importan):\n`+errores.slice(0,8).join('\n')+(errores.length>8?'\n…':''):'')+'\n\n¿Aplicar?';
+    confirmarPersonalizado(msg, ()=>{
+      try{
+        const arr2=getCapturas();
+        planV.forEach(p=>{
+          const base={usuario:p.u.usuario, persona:p.u.nombre, tienda:p.st.tienda, cadena:p.st.cadena||'', manual:true, capturado_por:currentUser.usuario, capturado_por_nombre:currentUser.nombre, motivo_manual:p.mot,
+            notas:`✍️ Captura manual (${nombreCorto(currentUser.nombre)}): ${p.mot} — ${p.nota}`};
+          arr2.push({id:uid(), tipo:'entrada_tienda', fecha_registro:new Date(p.fe+'T'+p.he+':00-06:00').toISOString(), geo_estado:'manual', ...base});
+          if(p.hs) arr2.push({id:uid(), tipo:'salida_tienda', fecha_registro:new Date(p.fe+'T'+p.hs+':00-06:00').toISOString(), ...base});
+        });
+        if(planV.length) saveCapturas(arr2);
+        if(planI.length){
+          let rutas=getRutas();
+          planI.forEach(p=>{
+            const dias=[]; let x=new Date(p.d+'T12:00:00'); const fin=new Date(p.h+'T12:00:00'); while(x<=fin && dias.length<120){ dias.push(isoDate(x)); x.setDate(x.getDate()+1); }
+            const set=new Set(dias); rutas=rutas.filter(a=>!(a.usuario===p.u.usuario && set.has(a.fecha)));
+            dias.forEach((fd,i)=>rutas.push({id:uid()+'_i'+i, fecha:fd, usuario:p.u.usuario, nombre:p.u.nombre, tipo:p.tipo, cadena:'', tienda:'', rol:'', nota:p.nota}));
+          });
+          saveRutas(rutas);
+        }
+        closeModal();
+        toast(`Listo: ${planV.length} visita(s) y ${planI.length} incidencia(s) registradas.`, 7000);
+        try{ renderReportes(); }catch(e){} try{ renderRuta(); }catch(e){} try{ renderCalendario(); }catch(e){} try{ renderCumplimiento(); }catch(e){}
+      }catch(e){ toast('⚠️ No se pudo importar: '+e.message, 6500); }
+    });
+  }catch(e){ toast('⚠️ No pude leer el Excel: '+e.message, 6500); }
 }
 
 /* ---------- v211: "No se ejecutó la tienda" (equipo en campo) ---------- */
