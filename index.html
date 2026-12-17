@@ -7592,6 +7592,10 @@ function abrirIncidenciaPersonal(){
    (Incapacidad, Permiso y Falta). Vacación/Descanso/Home office no restan asistencia. */
 const INC_TIPOS_RUTA = [['incidencia','Incapacidad'],['permiso','Permiso'],['falta','Falta / inasistencia'],['vacacion','Vacación'],['descanso','Descanso'],['home_office','Home office'],['otra','Otra']];
 const TIPOS_RESTAN_ASISTENCIA = new Set(['incidencia','permiso','falta']);
+/* v219: días sin objetivo de tienda (descanso, vacación, incapacidad, permiso, falta, home office): no cuentan como visitas planeadas */
+const TIPOS_SIN_OBJETIVO = new Set(['descanso','vacacion','incidencia','permiso','falta','home_office']);
+function diasSinObjetivo(){ const z = new Set(); getRutas().forEach(a=>{ if(a && a.tipo!=='visita' && TIPOS_SIN_OBJETIVO.has(a.tipo)) z.add(a.usuario+'|'+a.fecha); }); return z; }
+const _nTienda = x=>String(x||'').trim().replace(/\s+/g,' ').toUpperCase();
 function abrirIncidenciaRuta(pre){
   if(typeof pre!=='string') pre='';
   const vis = equipoVisibleParaMi().slice().sort((x,y)=>x.nombre.localeCompare(y.nombre));
@@ -8949,7 +8953,8 @@ function renderCumplimiento(){
   const q = (document.getElementById('cumpPersonaBusca').value || '').trim().toLowerCase();
 
   const visibleUsuarios = new Set(equipoVisibleParaMi().map(u=>u.usuario));
-  let plan = getRutas().filter(a => a.tipo==='visita' && a.tienda && a.fecha>=desde && a.fecha<=hasta && visibleUsuarios.has(a.usuario));
+  const _sinObj = diasSinObjetivo();
+  let plan = getRutas().filter(a => a.tipo==='visita' && a.tienda && a.fecha>=desde && a.fecha<=hasta && visibleUsuarios.has(a.usuario) && !_sinObj.has(a.usuario+'|'+a.fecha));
   if(fCadena) plan = plan.filter(a=>a.cadena===fCadena);
   if(fRegion) plan = plan.filter(a=>{ const s=storeInfo(a.cadena,a.tienda); return s && s.region===fRegion; });
   if(fCluster) plan = plan.filter(a=>{ const s=storeInfo(a.cadena,a.tienda); return s && s.cluster===fCluster; });
@@ -8962,9 +8967,9 @@ function renderCumplimiento(){
   cumpAsegurarNube(desde, hasta);   /* v176: trae de la nube las capturas del rango */
   const capturas = cumpCapturasTodas();
   const _nT = x=>String(x||'').trim().replace(/\s+/g,' ').toUpperCase();
-  const realSet = new Set(capturas.filter(c=>c.tienda && c.fecha_registro).map(c=> c.usuario+'|'+fechaLocal(c.fecha_registro)+'|'+_nT(c.tienda)));
+  const realSet = new Set(capturas.filter(c=>c.tienda && c.fecha_registro && !c.gasto_manual).map(c=> c.usuario+'|'+fechaLocal(c.fecha_registro)+'|'+_nT(c.tienda)));
   const tiendasPorDia = {};
-  capturas.filter(c=>c.tienda && c.fecha_registro).forEach(c=>{ const k=c.usuario+'|'+fechaLocal(c.fecha_registro); (tiendasPorDia[k]=tiendasPorDia[k]||new Set()).add(c.tienda); });
+  capturas.filter(c=>c.tienda && c.fecha_registro && !c.gasto_manual).forEach(c=>{ const k=c.usuario+'|'+fechaLocal(c.fecha_registro); (tiendasPorDia[k]=tiendasPorDia[k]||new Set()).add(c.tienda); });
 
   let cumplidas = 0;
   const porPersona = {}, porCadena = {}, porCluster = {};
@@ -16504,11 +16509,14 @@ function sgModelo(sem){
   // regla: "inventario suficiente" = piezas actuales >= cuota que le falta al mes
   st.forEach(o=>{ o.falta = Math.max(0, o.cuota-o.real); o.invOk = o.cuota>0 ? (o.invObj >= o.falta) : null; o.doh = o.avg>0 ? o.invObj/o.avg : null; });
   // visitas
-  const rutas = getRutas().filter(a=>a.tipo==='visita' && a.tienda);
+  const sinObj = diasSinObjetivo();
+  const rutas = getRutas().filter(a=>a.tipo==='visita' && a.tienda && !sinObj.has(a.usuario+'|'+a.fecha));
   const caps = sgCapsTodas().filter(c=>c.tienda && c.fecha_registro);
   const capDia = c=> fechaLocal(c.fecha_registro);
-  const realSet = new Set(caps.map(c=> c.usuario+'|'+capDia(c)+'|'+c.tienda));
-  const visSem = rutas.filter(a=>a.fecha>=f0 && a.fecha<=t0).map(a=>{ const s=storeInfo(a.cadena,a.tienda); return {...a, region: sgRegion(s), cumplida: realSet.has(a.usuario+'|'+a.fecha+'|'+a.tienda)}; });
+  const capsV = caps.filter(c=>!c.gasto_manual);   /* v219: los cargos de tarjeta capturados a mano son gasto, no visita */
+  const realSet = new Set(capsV.map(c=> c.usuario+'|'+capDia(c)+'|'+_nTienda(c.tienda)));
+  const capTD = new Map(); capsV.forEach(c=>{ const k=c.usuario+'|'+capDia(c); if(!capTD.has(k)) capTD.set(k,new Set()); capTD.get(k).add(_nTienda(c.tienda)); });
+  const visSem = rutas.filter(a=>a.fecha>=f0 && a.fecha<=t0).map(a=>{ const s=storeInfo(a.cadena,a.tienda); return {...a, region: sgRegion(s), cumplida: realSet.has(a.usuario+'|'+a.fecha+'|'+_nTienda(a.tienda))}; });
   const visMesRutas = rutas.filter(a=>a.fecha>=sgFechasSemana(weeks[0])[0] && a.fecha<=t0);
   // tiendas visitadas por semana (cualquier persona) para comparar contra venta
   const tiendaSemVis = new Map(); // cadena|tienda_nombre -> Set(semanas)
@@ -16519,7 +16527,7 @@ function sgModelo(sem){
   const sinCuota = ![...st.values()].some(o=>o.cuota>0); SG_SIN_CUOTA = sinCuota;   // mes sin cuota cargada (ej. diciembre): se muestra la venta real de todas las tiendas con datos
   [...st.keys()].forEach(k=>{ const o=st.get(k); if(sinCuota ? !(o.obj>0 || o.real>0 || o.realSem>0) : !(o.cuota>0)) st.delete(k); });
   const combosPlan = combos.filter(c=>st.has(sgKey(c.cadena,c.num_tienda)));
-  return {sinCuota, sem, weeks, done, nW, f0, t0, st, stores, combos:combosPlan, cmb, sku, vis:visSem, visMesRutas, realSet, caps, capsSem, tiendasVisSem, tiendaSemVis, hist, esperado: sgEsperadoPeso(weeks, sem), mes:MM, capDia};
+  return {sinCuota, sem, weeks, done, nW, f0, t0, st, stores, combos:combosPlan, cmb, sku, vis:visSem, visMesRutas, realSet, capTD, caps, capsSem, tiendasVisSem, tiendaSemVis, hist, esperado: sgEsperadoPeso(weeks, sem), mes:MM, capDia};
 }
 /* agregado a nivel tienda (sin filtros por código) */
 function sgAgg(M, filtro){
@@ -16561,7 +16569,16 @@ function sgAggF(M, fx){
 function sgRuta(M, filtro){
   const v = M.vis.filter(x=>!filtro || filtro(x));
   const prog = v.length, real = v.filter(x=>x.cumplida).length;
-  return {prog, real, pct: sgPct(real,prog), noCump: v.filter(x=>!x.cumplida)};
+  const g = new Map(); v.forEach(x=>{ const k=x.usuario+'|'+x.fecha; g.set(k,(g.get(k)||0)+1); });
+  let ajust = 0; g.forEach((n,k)=>{ ajust += Math.min(n, (M.capTD.get(k)||new Set()).size); }); ajust = Math.max(ajust, real);
+  return {prog, real, pct: sgPct(real,prog), ajust, pctAj: sgPct(ajust,prog), noCump: v.filter(x=>!x.cumplida)};
+}
+/* v219: cumplimiento de ruta a la fecha del mes (S49 hasta el corte), literal y ajustado por cambios de rol */
+function sgRutaMes(M){
+  const v = M.visMesRutas.filter(x=>x.fecha<=M.t0).map(x=>({...x, cumplida: M.realSet.has(x.usuario+'|'+x.fecha+'|'+_nTienda(x.tienda))}));
+  const prog = v.length, real = v.filter(x=>x.cumplida).length, g = new Map(); v.forEach(x=>{ const k=x.usuario+'|'+x.fecha; g.set(k,(g.get(k)||0)+1); });
+  let ajust = 0; g.forEach((n,k)=>{ ajust += Math.min(n,(M.capTD.get(k)||new Set()).size); }); ajust = Math.max(ajust, real);
+  return {prog, real, pct:sgPct(real,prog), ajust, pctAj:sgPct(ajust,prog)};
 }
 /* v180: ASISTENCIA (día laborado vs trabajado), CAMBIOS DE RUTA y TIENDAS DE PROMOTORÍA.
    - Día laborado = día con ruta tipo "visita" (con tienda) para esa persona, hasta hoy.
@@ -17072,11 +17089,18 @@ function sgInvCalc(M, reg, modo, rol){
   const stSet = new Set();
   P.forEach(p=>{
     const cu = M.caps.filter(x=>x.usuario===p.u.usuario);
-    const pesos = (f,t)=>{ const z={}; SG_CAD.forEach(c=>z[c]=0); const seen=new Set(); cu.forEach(x=>{ if(!SG_CAD.includes(x.cadena)||!x.tienda||!enP(x,f,t)) return; const k=x.cadena+'|'+x.tienda+'|'+fechaLocal(x.fecha_registro); if(seen.has(k)) return; seen.add(k); z[x.cadena]++; }); return z; };
     const asig = {}; SG_CAD.forEach(c=>asig[c]=0); p.keys.forEach(k=>{ const o=M.st.get(k); if(o){ asig[o.cadena]++; stSet.add(k); } });
-    const rep = z=>{ const t=SG_CAD.reduce((a,c)=>a+z[c],0); if(t>0) return c=>z[c]/t; const t2=SG_CAD.reduce((a,c)=>a+asig[c],0); return c=>t2?asig[c]/t2:0; };
-    const rs = rep(pesos(M.f0,M.t0)), rm = rep(pesos(fMes,M.t0)), dia = perDia(p);
-    SG_CAD.forEach(c=>{ nom.sem[c]+=dia*7*rs(c); nom.mes[c]+=dia*diasVent*rm(c); });
+    const dia = perDia(p);
+    /* v219: lo ejecutado. Cada día trabajado cuesta lo que cuesta el día de esa persona y se reparte parejo entre las tiendas que visitó ese día (2 tiendas = mitad y mitad).
+       Los días sin captura (descanso, falta, etc.) se prorratean con la mezcla de lo ejecutado (o con las tiendas asignadas si aún no hay nada ejecutado). */
+    const reparte = (f,t,ndias,out)=>{
+      const dm = new Map(); cu.forEach(x=>{ if(!SG_CAD.includes(x.cadena)||!x.tienda||x.gasto_manual||!enP(x,f,t)) return; const d=fechaLocal(x.fecha_registro); if(!dm.has(d)) dm.set(d,new Set()); dm.get(d).add(x.cadena+'|'+_nTienda(x.tienda)); });
+      const z = {}; SG_CAD.forEach(c=>z[c]=0); let trab = 0;
+      dm.forEach(set=>{ trab++; const n=set.size; set.forEach(k=>{ z[k.split('|')[0]] += dia/n; }); });
+      const rest = Math.max(0, ndias-trab)*dia, tz = SG_CAD.reduce((a,c)=>a+z[c],0), ta = SG_CAD.reduce((a,c)=>a+asig[c],0);
+      SG_CAD.forEach(c=>{ const mix = tz>0 ? z[c]/tz : (ta?asig[c]/ta:0); out[c] += z[c] + rest*mix; });
+    };
+    reparte(M.f0, M.t0, 7, nom.sem); reparte(fMes, M.t0, diasVent, nom.mes);
   });
   /* v187: el gasto se cuenta por cadena normalizada (mayúsculas, o por el nombre de la tienda si el ticket no trae cadena) y se reporta cuánto quedó fuera y por qué */
   const tCad = (()=>{ const m=new Map(); M.st.forEach(o=>{ if(o && o.tienda && !m.has(o.tienda)) m.set(o.tienda,o.cadena); }); return m; })();
@@ -17123,21 +17147,21 @@ function sgSetTorre(c, campo, v){
 function sgInvCad(M){
   const I = sgInvCalc(M,'','so'), nW = M.weeks.length, nD = M.done.length||1, k = nW/nD, torre = sgTorreGet(), dic = !!(M.mes && M.mes.k==='diciembre'), metas = sgMetaGet();
   const fI = sgFechasSemana(M.weeks[0])[0], fF = sgFechasSemana(M.weeks[M.weeks.length-1])[1], hoyI = M.t0;
-  const rt = getRutas().filter(a=>a.tipo==='visita' && a.tienda && a.fecha>=fI && a.fecha<=fF);
-  const realSet = new Set(sgCapsTodas().filter(c=>c.tienda && c.fecha_registro).map(c=>c.usuario+'|'+fechaLocal(c.fecha_registro)+'|'+c.tienda));
+  const sinObj = diasSinObjetivo(), rt = getRutas().filter(a=>a.tipo==='visita' && a.tienda && a.fecha>=fI && a.fecha<=fF && !sinObj.has(a.usuario+'|'+a.fecha));
+  const realSet = new Set(sgCapsTodas().filter(c=>c.tienda && c.fecha_registro && !c.gasto_manual).map(c=>c.usuario+'|'+fechaLocal(c.fecha_registro)+'|'+_nTienda(c.tienda)));
   const rows = I.filas.map(f=>{
     const d = SG_TORRE_DEF[f.c]||{}, o = torre[f.c]||{};
     let fact = o.fact!=null ? o.fact : (dic?d.fact:null), cierre = o.cierre!=null ? o.cierre : (dic?d.cierre:null), fuente = 'torre';
     if(!(fact>0)) { fact = f.sellMesSI; fuente = 'app'; }
     if(!(cierre>0)) { cierre = f.sellMesSI*k; fuente = 'app'; }
-    const plan = rt.filter(a=>a.cadena===f.c), nPlan = plan.length, nHechas = plan.filter(a=>a.fecha<=hoyI && realSet.has(a.usuario+'|'+a.fecha+'|'+a.tienda)).length;
+    const plan = rt.filter(a=>a.cadena===f.c), nPlan = plan.length, nHechas = plan.filter(a=>a.fecha<=hoyI && realSet.has(a.usuario+'|'+a.fecha+'|'+_nTienda(a.tienda))).length;
     const cpv = nHechas>0 ? f.iMes/nHechas : null, viaPlan = cpv!=null && nPlan>0;
     const iProy = viaPlan ? cpv*nPlan : f.iMes*k, meta = (metas[f.c]>0) ? metas[f.c] : null;
     const iRest = viaPlan ? cpv*Math.max(0,nPlan-nHechas) : Math.max(0,iProy-f.iMes);
     const presup = meta!=null ? cierre*meta/100 : null, visAlc = (presup!=null && cpv>0) ? presup/cpv : null;
-    return {c:f.c, f, fact, cierre, fuente, iProy, nPlan, nHechas, nPorEj:Math.max(0,nPlan-nHechas), cpv, viaPlan, iRest, meta, presup, visAlc, pHoy:sgPct(f.iMes,fact), pCierre:sgPct(iProy,cierre), pSO:sgPct(f.iMes,f.sellMes), part:sgPct(f.iMes,I.T.iMes)};
+    return {c:f.c, f, fact, cierre, fuente, iProy, nPlan, nHechas, nPorEj:Math.max(0,nPlan-nHechas), cpv, viaPlan, iRest, meta, presup, visAlc, pHoy:sgPct(f.iMes,fact), pCierre:sgPct(iProy,cierre), pSO:sgPct(f.iMes,f.sellMesSI), part:sgPct(f.iMes,I.T.iMes)};
   });
-  const T = {fact:rows.reduce((a,r)=>a+r.fact,0), cierre:rows.reduce((a,r)=>a+r.cierre,0), iProy:rows.reduce((a,r)=>a+r.iProy,0), iMes:I.T.iMes, nMes:I.T.nMes, gM:I.T.gM, sellMes:I.T.sellMes};
+  const T = {fact:rows.reduce((a,r)=>a+r.fact,0), cierre:rows.reduce((a,r)=>a+r.cierre,0), iProy:rows.reduce((a,r)=>a+r.iProy,0), iMes:I.T.iMes, nMes:I.T.nMes, gM:I.T.gM, sellMes:I.T.sellMesSI};
   T.nPlan = rows.reduce((a,r)=>a+r.nPlan,0); T.nHechas = rows.reduce((a,r)=>a+r.nHechas,0); T.nPorEj = rows.reduce((a,r)=>a+r.nPorEj,0); T.iRest = rows.reduce((a,r)=>a+r.iRest,0); T.cpv = T.nHechas>0 ? T.iMes/T.nHechas : null;
   T.pHoy = sgPct(T.iMes,T.fact); T.pCierre = sgPct(T.iProy,T.cierre); T.pSO = sgPct(T.iMes,T.sellMes);
   return {I, rows, T, k, fuente:rows.every(r=>r.fuente==='torre')?'torre':'app'};
@@ -17145,20 +17169,25 @@ function sgInvCad(M){
 const SG_COLCAD = {'WALMART':'var(--brand-dark)','LA COMER':'var(--lilac-dark)','SAMS':'var(--spring-dark)','HEB':'var(--warn)'};
 
 function sgBloqueCadenas(M, porCad, A, IC, CD){
-  const g = 'display:grid;grid-template-columns:104px 1fr 1.3fr 1.3fr;gap:10px;align-items:center;';
-  const hd = t=>`<span style="font-size:10px;letter-spacing:.8px;font-weight:700;color:var(--ink-soft)">${t}</span>`;
-  const bar = (w,col,mark)=>`<div style="flex:0 0 84px;position:relative;height:9px;background:var(--surface-2);border:1px solid var(--line);border-radius:6px;overflow:hidden"><i style="display:block;height:100%;width:${Math.max(0,Math.min(100,w))}%;background:${col}"></i>${mark!=null?`<u style="position:absolute;top:0;bottom:0;left:${mark}%;border-left:2px dashed var(--ink);"></u>`:''}</div>`;
-  const tx = 'font-size:11.5px;white-space:nowrap';
-  const row = x=>{ const r = IC.rows.find(q=>q.c===x.c), peso = sgPct(x.a.cuota,A.cuota), col = sgColor(x.a.pctC,M.esperado);
-    return `<div style="${g}padding:3px 0;border-bottom:1px solid var(--line)"><b style="font-size:14px"><span style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${SG_COLCAD[x.c]};margin-right:6px"></span>${SG_NOM[x.c]}</b>
-      <div style="display:flex;align-items:center;gap:8px">${bar(peso,SG_COLCAD[x.c])}<div style="${tx}"><b style="font-size:13px">${sgP(peso,1)}</b> de la cuota · ${sgN(x.a.cuota)} pzas</div></div>
-      <div style="display:flex;align-items:center;gap:8px">${bar(x.a.pctC||0,col,M.esperado)}<div style="${tx}"><b style="font-size:13px;color:${col}">${sgP(x.a.pctC,1)}</b> cubierto · ${sgDe(x.a.real,x.a.cuota)}</div></div>
-      <div style="display:flex;align-items:center;gap:8px">${bar(r.part,SG_COLCAD[x.c])}<div style="${tx}"><b style="font-size:13px">${sgP(r.part,1)}</b> de la inversión · ${sgM(r.f.iMes)} · <b>${sgP(r.pSO,1)}</b> del sell out</div></div></div>`; };
-  const tot = `<div style="${g}padding:5px 0 0"><b style="font-size:14px">TOTAL</b><div style="${tx}"><b style="font-size:13px">100%</b> · ${sgN(A.cuota)} pzas</div><div style="${tx}"><b style="font-size:13px;color:${sgColor(A.pctC,M.esperado)}">${sgP(A.pctC,1)}</b> cubierto · ${sgDe(A.real,A.cuota)}</div><div style="${tx}"><b style="font-size:13px">${sgM(IC.T.iMes)}</b> invertidos · <b>${sgP(IC.T.pSO,1)}</b> del sell out</div></div>`;
-  const cd = CD ? `<div style="margin-top:5px;padding:4px 10px;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;font-size:12px">🥄 <b>COSTO DE DEGUSTAR</b> (con lo cargado a mano de la tarjeta): <b style="font-size:15px">${sgM(CD.totMes)}</b> en el mes · <b>${(v=>v==null||!isFinite(v)?'—':(Math.round(v*10)/10).toLocaleString('es-MX')+'%')(sgPct(CD.totMes,CD.sellMesSI))}</b> del sell out a costo facturado <span style="color:var(--ink-soft)">· detalle en la lámina 4</span></div>` : '';
-  return `<div class="sg-sec" style="margin:0 0 2px">Por cadena: peso de la cuota · cubrimiento · participación de la inversión <small>(línea punteada = ritmo esperado ${sgP(M.esperado)})</small></div>
-  <div style="${g}padding:0 0 2px">${hd('CADENA')}${hd('PESO EN LA CUOTA TOTAL')}${hd('CUBRIMIENTO DE LA CUOTA')}${hd('PARTICIPACIÓN DE LA INVERSIÓN')}</div>
-  ${porCad.map(row).join('')}${tot}${cd}`;
+  const pc1 = v=>(v==null||!isFinite(v))?'—':(Math.round(v*10)/10).toLocaleString('es-MX')+'%';
+  const bar = (w,col,mark)=>`<div style="flex:0 0 96px;position:relative;height:9px;background:var(--surface-2);border:1px solid var(--line);border-radius:6px;overflow:hidden"><i style="display:block;height:100%;width:${Math.max(0,Math.min(100,w))}%;background:${col}"></i>${mark!=null?`<u style="position:absolute;top:0;bottom:0;left:${mark}%;border-left:2px dashed var(--ink);"></u>`:''}</div>`;
+  const hd = t=>`<span style="font-size:9.5px;letter-spacing:.7px;font-weight:700;color:var(--ink-soft)">${t}</span>`;
+  const box = 'background:#fff;border:1px solid var(--line);border-radius:14px;padding:5px 10px 4px;';
+  const gL = 'display:grid;grid-template-columns:84px 60px 1fr;gap:8px;align-items:center;';
+  const gR = 'display:grid;grid-template-columns:84px 1.15fr .8fr 1.05fr .8fr;gap:6px;align-items:center;';
+  const nm = x=>`<b style="font-size:13.5px"><span style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${SG_COLCAD[x]};margin-right:5px"></span>${SG_NOM[x]}</b>`;
+  const rowL = x=>{ const peso = sgPct(x.a.cuota,A.cuota), col = sgColor(x.a.pctC,M.esperado);
+    return `<div style="${gL}padding:2px 0;border-bottom:1px solid var(--line)">${nm(x.c)}<b style="font-size:14px;text-align:center">${sgP(peso,0)}</b><div style="display:flex;align-items:center;gap:7px">${bar(x.a.pctC||0,col,M.esperado)}<span style="font-size:11.5px;white-space:nowrap"><b style="font-size:13px;color:${col}">${sgP(x.a.pctC,1)}</b> · ${sgN(x.a.real)} pzas</span></div></div>`; };
+  const totL = `<div style="${gL}padding:4px 0 0"><b style="font-size:13.5px">TOTAL</b><b style="font-size:14px;text-align:center">100%</b><div style="font-size:11.5px"><b style="font-size:13px;color:${sgColor(A.pctC,M.esperado)}">${sgP(A.pctC,1)}</b> · ${sgN(A.real)} de ${sgN(A.cuota)} pzas</div></div>`;
+  const rowR = r=>`<div style="${gR}padding:2px 0;border-bottom:1px solid var(--line)">${nm(r.c)}<span style="font-size:11.5px"><b style="font-size:12.5px">${sgM(r.f.iMes)}</b> <span style="color:var(--ink-soft)">(${sgP(r.part,0)} del total)</span></span><b style="font-size:13px">${pc1(sgPct(r.f.iMes,r.f.sellMesSI))}</b><span style="font-size:11.5px"><b style="font-size:12.5px">${sgM(r.iProy)}</b></span><b style="font-size:13px;background:rgba(255,200,0,.2);border-radius:6px;padding:0 5px">${sgP(r.pCierre,1)}</b></div>`;
+  const totR = `<div style="${gR}padding:4px 0 0"><b style="font-size:13.5px">TOTAL</b><span style="font-size:11.5px"><b style="font-size:12.5px">${sgM(IC.T.iMes)}</b></span><b style="font-size:13px">${pc1(sgPct(IC.T.iMes,IC.I.T.sellMesSI))}</b><span style="font-size:11.5px"><b style="font-size:12.5px">${sgM(IC.T.iProy)}</b></span><b style="font-size:13px;background:rgba(255,200,0,.2);border-radius:6px;padding:0 5px">${sgP(IC.T.pCierre,1)}</b></div>`;
+  const cd = CD ? `<div style="margin-top:4px;padding:2px 8px;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;font-size:11px">🥄 <b>COSTO DE DEGUSTAR</b> (con lo de la tarjeta): <b style="font-size:13px">${sgM(CD.totMes)}</b> · <b>${pc1(sgPct(CD.totMes,CD.sellMesSI))}</b> del sell out a precio de factura · detalle en lámina 4</div>` : '';
+  return `<div style="display:grid;grid-template-columns:.82fr 1.18fr;gap:12px;align-items:start">
+    <div style="${box}"><div class="sg-sec" style="margin:0 0 3px;font-size:13px">CUOTA <small>(línea punteada = ritmo esperado ${sgP(M.esperado)})</small></div>
+      <div style="${gL}padding:0 0 2px">${hd('CADENA')}<span style="text-align:center">${hd('PESO')}</span>${hd('CUBRIMIENTO · EJECUTADO')}</div>${porCad.map(rowL).join('')}${totL}</div>
+    <div style="${box}"><div class="sg-sec" style="margin:0 0 3px;font-size:13px">INVERSIÓN <small>(sobre sell out a precio de facturación · al corte vs. cierre estimado de mes)</small></div>
+      <div style="${gR}padding:0 0 2px">${hd('CADENA')}${hd('AL CORTE $')}${hd('% S/ SELL OUT')}${hd('CIERRE EST. $')}${hd('% S/ SELL IN EST.')}</div>${IC.rows.map(rowR).join('')}${totR}${cd}</div>
+  </div>`;
 }
 function sgSlideResumen(M, CAD){
   const A = sgAgg(M), R = sgRuta(M), Rc = sgRuta(M,x=>x.region==='Centro'), Rf = sgRuta(M,x=>x.region==='Foráneas');
@@ -17190,7 +17219,8 @@ function sgSlideResumen(M, CAD){
   const peorRuta = SG_CAD.map(c=>({c, r:sgRuta(M,x=>x.cadena===c)})).filter(x=>x.r.prog>0).sort((a,b)=>a.r.pct-b.r.pct)[0];
   const ch = sgCharolas(M);
   const insR = R.prog ? [`${R.real} de ${R.prog} visitas; <b>${R.prog-R.real}</b> sin evidencia.${peorRuta?` Más baja: <b>${SG_NOM[peorRuta.c]} ${sgP(peorRuta.r.pct)}</b>.`:''}`] : ['Aún no hay visitas programadas/capturadas para esta semana en la app.'];
-  const AS = sgAsis(M), PR = sgPromo(M);
+  const AS = sgAsis(M), PR = sgPromo(M), RM = sgRutaMes(M);
+  if(R.prog) insR.push(`📅 <b>Mes a la fecha</b>: ${RM.real} de ${RM.prog} (<b>${sgP(RM.pct)}</b>) · con cambios de rol <b>${sgP(RM.pctAj)}</b>.`);
   insR.push(`🗓 <b>Asistencia ${sgP(AS.pct)}</b>: ${AS.trab} de ${AS.lab} días con captura (ir a otra tienda cuenta como asistencia, no como ruta).`, `🏬 <b>Promotoría ${PR.hechas} de ${PR.plan} tiendas</b> (${sgP(PR.pct)}).`, `🔀 <b>${AS.cambioTiendas} tienda(s)</b> con cambio de ruta.`);
   const cd = sgCharDemos(M); insR.push(`🥄 <b>${sgN(ch.sem)}</b> charolas en la semana (${sgN(ch.mes)} en el mes) · ≈${sgN(cd.pSem,1)} por degustadora.`);
   const T = CAD.cadRes, tot = T.total, topProd = T.topProd;
@@ -17222,7 +17252,7 @@ function sgSlideResumen(M, CAD){
   </div>
   ${sgBloqueCadenas(M, porCad, A, IC, CD)}
   <div class="sg-foot" style="font-size:10px;line-height:1.2;margin-top:3px">${nota}</div>`;
-  return sgSlide('resumen','Resumen · Seguimiento de cuentas clave ODV', (M.sinCuota ? `${M.mes.nom[0].toUpperCase()+M.mes.nom.slice(1)} sin cuota cargada: solo venta real, inventario y distribución · Corte de la semana ${M.sem}` : `Cuota ${M.mes.nom}: S${M.weeks[0]}–S${M.weeks[M.weeks.length-1]} ${M.mes.k==='noviembre'?'repartida por peso semanal':'repartida pareja'} · Real al corte de la semana ${M.sem}`), body);
+  return sgSlide('resumen','Resumen · Seguimiento de cuentas clave ODV', (M.sinCuota ? `${M.mes.nom[0].toUpperCase()+M.mes.nom.slice(1)} sin cuota cargada: solo venta real, inventario y distribución · Corte de la semana ${M.sem}` : `Cuota ${M.mes.nom}: S${M.weeks[0]}–S${M.weeks[M.weeks.length-1]} ${(M.mes.k==='noviembre'||M.mes.k==='diciembre')?'repartida por peso semanal':'repartida pareja'} · Real al corte de la semana ${M.sem}`) + ' · ' + `<span title="Si dos personas ven números distintos, comparen esta línea">🔎 v219 · ${M.caps.length} capturas · ${getRutas().length} rutas${(()=>{ const u=M.caps.map(c=>c.fecha_registro).filter(Boolean).sort().pop(); return u?' · última captura '+u.slice(0,16).replace('T',' '):''; })()}</span>`, body);
 }
 
 
@@ -17231,11 +17261,11 @@ function sgSlideInvResumen(M){
   sgCostoDegustarHtml(M); const CD = window._sgCD;
   const cdl = CD ? `<div class="sg-ins" style="font-size:12px;margin:4px 0;padding:6px 10px">🥄 <b>Costo de degustar</b> (nómina demo + tickets + material): <b>${sgM(CD.totMes)}</b> en el mes = <b>${d1(sgPct(CD.totMes,CD.sellMesSI))}</b> del sell out a costo facturado · nómina ${sgM(CD.nomMes)} · tickets ${sgM(CD.gMes)} (${CD.gMesN})${CD.gMesManN?` · ✍️ de ellos ${CD.gMesManN} cargados a mano de la tarjeta: ${sgM(CD.gMesManT)}`:''} · material ${sgM(CD.matMes)}</div>` : '';
   const colI = p=>`font-weight:700;color:${sgColInv(p)}`;
-  const fila = (n,r,cls)=>`<tr class="${cls||''}"><td>${n}</td><td class="n">${sgM(r.f.sellMes)}</td><td class="n">${sgM(r.f.nMes)}</td><td class="n">${sgM(r.f.gM)}</td><td class="n" style="font-weight:700">${sgM(r.f.iMes)}</td><td class="n" style="${colI(r.pSO)}">${sgP(r.pSO,1)}</td><td class="n">${sgP(r.part,1)}</td><td class="n">${sgM(r.fact)}</td><td class="n" style="${colI(r.pHoy)}">${sgP(r.pHoy,1)}</td></tr>`;
-  const rows = IC.rows.map(r=>fila('<b>'+SG_NOM[r.c]+'</b>',r)).join('') + fila('Total',{f:{sellMes:T.sellMes,nMes:T.nMes,gM:T.gM,iMes:T.iMes},pSO:T.pSO,part:100,fact:T.fact,pHoy:T.pHoy,cierre:T.cierre,iProy:T.iProy,pCierre:T.pCierre},'tot');
+  const fila = (n,r,cls)=>`<tr class="${cls||''}"><td>${n}</td><td class="n">${sgM(r.f.sellMesSI)}</td><td class="n">${sgM(r.f.nMes)}</td><td class="n">${sgM(r.f.gM)}</td><td class="n" style="font-weight:700">${sgM(r.f.iMes)}</td><td class="n" style="${colI(r.pSO)}">${sgP(r.pSO,1)}</td><td class="n">${sgP(r.part,1)}</td><td class="n">${sgM(r.fact)}</td><td class="n" style="${colI(r.pHoy)}">${sgP(r.pHoy,1)}</td></tr>`;
+  const rows = IC.rows.map(r=>fila('<b>'+SG_NOM[r.c]+'</b>',r)).join('') + fila('Total',{f:{sellMesSI:T.sellMes,nMes:T.nMes,gM:T.gM,iMes:T.iMes},pSO:T.pSO,part:100,fact:T.fact,pHoy:T.pHoy,cierre:T.cierre,iProy:T.iProy,pCierre:T.pCierre},'tot');
   const ed = `<div class="sg-desc">Estimado de cierre de sell in (Torre de Control, ${SG_TORRE_DEF.fecha}): ${SG_CAD.map(c=>{ const r = IC.rows.find(q=>q.c===c); return `<label>${SG_NOM[c]} <input style="width:96px" type="number" step="1000" min="0" value="${Math.round(r.cierre)}" onchange="sgSetTorre('${c}','cierre',this.value)"></label>`; }).join('')}<span class="sg-note">(Proy cierre mes · editable)</span></div>`;
   const k = (l,v,e)=>`<div class="sg-k" style="padding:5px 11px"><span style="font-size:10px">${l}</span><b style="font-size:24px">${v}</b><em style="font-size:11px">${e}</em></div>`;
-  const kp = `<div class="sg-k4" style="gap:8px">${k('INVERSIÓN EN EL MES (S'+M.weeks[0]+'–S'+M.sem+')', sgM(T.iMes), `nómina ${sgM(T.nMes)} + gasto ${sgM(T.gM)}`)}${k('% INVERSIÓN / SELL OUT', d1(T.pSO), 'a precio público, a la fecha')}${k('% INVERSIÓN / SELL IN A LA FECHA', d1(T.pHoy), `contra ${sgM(T.fact)} facturado`)}${k('SI HOY CERRÁRAMOS', d1(T.pCierre), `inversión proyectada ${sgM(T.iProy)} sobre cierre ${sgM(T.cierre)}`)}</div>`;
+  const kp = `<div class="sg-k4" style="gap:8px">${k('INVERSIÓN EN EL MES (S'+M.weeks[0]+'–S'+M.sem+')', sgM(T.iMes), `nómina ${sgM(T.nMes)} + gasto ${sgM(T.gM)}`)}${k('% INVERSIÓN / SELL OUT (FACTURA)', d1(T.pSO), 'sell out a precio de factura, a la fecha')}${k('% INVERSIÓN / SELL IN A LA FECHA', d1(T.pHoy), `contra ${sgM(T.fact)} facturado`)}${k('SI HOY CERRÁRAMOS', d1(T.pCierre), `inversión proyectada ${sgM(T.iProy)} sobre cierre ${sgM(T.cierre)}`)}</div>`;
   const rk = IC.rows.slice().sort((a,b)=>(b.pCierre||0)-(a.pCierre||0)), w = rk[0], b = rk[rk.length-1];
   const lect = `<b>${SG_NOM[w.c]}</b> es donde más pesa la inversión sobre el cierre (${sgP(w.pCierre,1)}) y <b>${SG_NOM[b.c]}</b> donde menos (${sgP(b.pCierre,1)}). ${IC.rows.slice().sort((a,b2)=>b2.part-a.part).slice(0,2).map(r=>`${SG_NOM[r.c]} concentra ${sgP(r.part,0)} de la inversión`).join(' y ')}.`;
   const nf = v=>v==null?'—':sgN(v,0);
@@ -17243,7 +17273,7 @@ function sgSlideInvResumen(M){
   const tp = {nPlan:T.nPlan,nHechas:T.nHechas,nPorEj:T.nPorEj,cpv:T.cpv,iRest:T.iRest,iProy:T.iProy,cierre:T.cierre,pHoy:T.pHoy,pCierre:T.pCierre};
   const planTbl = `<div class="sg-sec" style="margin:8px 0 3px">Hoy vs. al cierre con el plan de trabajo <small>(costo promedio por visita × visitas del plan; % sobre el sell in estimado de la Torre)</small></div><div class="sg-tblwrap" style="flex-shrink:0"><table class="sg-t sm inv1"><thead><tr><th>Cadena</th><th class="n">Visitas plan del mes</th><th class="n">Hechas</th><th class="n">Por ejecutar</th><th class="n">Costo promedio por visita</th><th class="n">Falta por gastar</th><th class="n">Inversión al cierre</th><th class="n">Sell in estimado al cierre</th><th class="n">% hoy</th><th class="n">% al cierre</th></tr></thead><tbody>${IC.rows.map(r=>pf('<b>'+SG_NOM[r.c]+'</b>',r)).join('')}${pf('Total',tp,'tot')}</tbody></table></div>`;
   const body = `${kp}
-  <div class="sg-tblwrap" style="flex-shrink:0"><table class="sg-t sm inv1"><thead><tr><th>Cadena</th><th class="n">Sell out mes</th><th class="n">Nómina</th><th class="n">Gasto degust.</th><th class="n">Inversión</th><th class="n">% inv / sell out</th><th class="n">% del total invertido</th><th class="n">Sell in a la fecha</th><th class="n">% inv / sell in hoy</th></tr></thead><tbody>${rows}</tbody></table></div>
+  <div class="sg-tblwrap" style="flex-shrink:0"><table class="sg-t sm inv1"><thead><tr><th>Cadena</th><th class="n">Sell out mes (precio factura)</th><th class="n">Nómina</th><th class="n">Gasto degust.</th><th class="n">Inversión</th><th class="n">% inv / sell out</th><th class="n">% del total invertido</th><th class="n">Sell in a la fecha</th><th class="n">% inv / sell in hoy</th></tr></thead><tbody>${rows}</tbody></table></div>
   ${planTbl}
   ${ed}${cdl}
   <div class="sg-foot" style="font-size:11px;line-height:1.3">Inversión = nómina (costo promedio de la zona, tiendas visitadas) + gasto de degustación (tickets de la app y cargos de tarjeta capturados a mano). Inversión al cierre = costo por visita hecha (inversión a la fecha ÷ visitas cumplidas) × visitas del plan de trabajo del mes (rutas cargadas en la app); si aún no hay visitas hechas o plan, se usa el ritmo a la fecha llevado a las ${M.weeks.length} semanas. Meta % inv. = lo que quieres invertir sobre el cierre estimado: «visitas que alcanza» = presupuesto ÷ costo por visita. Sell in a la fecha y cierre estimado salen de la Torre de Control (SELL IN 2026 y Proy cierre mes, venta de toda la cadena a costo facturado). ${IC.fuente==='torre'?'':'Para este mes no hay dato de la Torre: se usa el sell in del app proyectado. '}El detalle por persona, zona y diagnóstico está en las láminas de Inversión.</div>`;
@@ -17291,7 +17321,7 @@ function sgCadInvStrip(M,c){
   const IC = sgInvCad(M), r = IC.rows.find(q=>q.c===c); if(!r) return '';
   const A = sgAgg(M), a = sgAgg(M,o=>o.cadena===c), peso = sgPct(a.cuota,A.cuota);
   const k = (l,v,e)=>`<div class="sg-k" style="padding:5px 11px"><span style="font-size:10px">${l}</span><b style="font-size:19px">${v}</b><em style="font-size:11px">${e}</em></div>`;
-  return `<div class="sg-k4" style="gap:8px">${k('INVERSIÓN '+SG_NOM[c].toUpperCase()+' · MES', sgM(r.f.iMes), `nómina ${sgM(r.f.nMes)} + gasto ${sgM(r.f.gM)}`)}${k('% INV / SELL OUT', sgP(r.pSO,1), `sell out ${sgM(r.f.sellMes)}`)}${k('SI HOY CERRÁRAMOS', sgP(r.pCierre,1), `proy. ${sgM(r.iProy)} / cierre ${sgM(r.cierre)}${r.fuente==='torre'?' (Torre)':''}`)}${k('PARTICIPACIÓN', sgP(r.part,1)+' de la inversión', `cuota ${sgP(peso,1)} · ${sgP(r.pHoy,1)} del sell in a hoy`)}</div>`;
+  return `<div class="sg-k4" style="gap:8px">${k('INVERSIÓN '+SG_NOM[c].toUpperCase()+' · MES', sgM(r.f.iMes), `nómina ${sgM(r.f.nMes)} + gasto ${sgM(r.f.gM)}`)}${k('% INV / SELL OUT (FACTURA)', sgP(r.pSO,1), `sell out ${sgM(r.f.sellMesSI)}`)}${k('SI HOY CERRÁRAMOS', sgP(r.pCierre,1), `proy. ${sgM(r.iProy)} / cierre ${sgM(r.cierre)}${r.fuente==='torre'?' (Torre)':''}`)}${k('PARTICIPACIÓN', sgP(r.part,1)+' de la inversión', `cuota ${sgP(peso,1)} · ${sgP(r.pHoy,1)} del sell in a hoy`)}</div>`;
 }
 function sgSlideCadena(M, c, CAD){
   const F = sgFil(c), fx = {cadena:c, reg:F.reg, inn:F.inn}, pI = sgPredInn(F.inn,c);
