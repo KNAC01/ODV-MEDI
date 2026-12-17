@@ -1186,6 +1186,7 @@ table.sg-t.ctl th{font-size:9px;padding:4px 4px;white-space:normal;line-height:1
         <input type="file" id="rutaImpInput" accept=".xlsx,.xlsm,.xls" multiple style="display:none" onchange="impArchivosElegidos(this)">
         <button class="btn btn-ghost" onclick="abrirIncidenciaRuta()" title="Marca días de incapacidad, permiso, falta o vacación para una persona">🩺 Registrar incidencia</button>
         <button class="btn btn-ghost" onclick="abrirCapturaManual()" title="Registra a mano las visitas de alguien que no pudo capturar en su celular">✍️ Captura manual de visitas</button>
+        <button class="btn btn-ghost" onclick="abrirDeshacerManuales()" title="Borra capturas hechas a mano (por persona), para corregir una carga equivocada">↩️ Deshacer capturas manuales</button>
         <button class="btn btn-ghost" style="color:var(--bad); border-color:#e3b3ad;" onclick="borrarTodaLaSemana()">🗑️ Borrar todo (esta vista)</button>
         <span id="rutaSaveStatus" style="font-size:12px; color:var(--ink-soft);"></span>
       </div>
@@ -4232,7 +4233,7 @@ function avCalcular(grupo){
     let as = null; try{ as = sgAsis(Mx, null, f, t); }catch(e){}
     filas[n] = {n, f, t, parcial:(t>hoy), cap:w.cap, act:w.users.size, adop:avPct(w.users.size, emb.length), porPers:w.users.size ? w.cap/w.users.size : null,
       visitas, cierre:avPct(cerr,visitas), estadia:avAvg(est), foto:avPct(w.rFoto,w.rN), geo:avPct(w.geoOk,w.geoN), ci:w.ci, co:w.co,
-      ruta:avPct(rcum,rr.length), rutaProg:rr.length, asis:(as&&as.lab)?as.pct:null, asisLab:as?as.lab:0,
+      ruta:avPct(rcum,rr.length), rutaProg:rr.length, asis:(as&&as.lab)?as.pct:null, asisLab:as?as.lab:0, asisMan:as?(as.manCaps||0):0,
       cad:w.cad, cadPz:w.cadPz, cadSeg:w.cadSeg, cadVenc:w.cadVenc, ant:avAvg(w.ant), gasto:w.gT, gastoN:w.gN, gastoVis:(visD>0&&w.gT>0) ? w.gT/visD : null, gastoPers:(w.users.size&&w.gT>0)?w.gT/w.users.size:null, visPers:w.users.size?visitas/w.users.size:null, tdia:(DD[n]&&DD[n].d)?DD[n].t/DD[n].d:null, diasT:DD[n]?DD[n].d:0, tipos:w.tipos};
     const cr = cs.filter(r=>r.semana===n), cu = cr.reduce((a,r)=>a+(r.cuota_uni||0),0), re = cr.reduce((a,r)=>a+(r.real_uni||0),0);
     filas[n].cuotaU = cu; filas[n].realU = re; filas[n].cuota = (cu>0 && re>0 && n<=semMax) ? avPct(re,cu) : null;
@@ -4366,7 +4367,7 @@ function renderAvances(sinRecarga){
       avBarras('Todo lo que captura el equipo','Capturas por semana, por tipo',lab,mix),
       avLinea('Calidad del registro de visitas','Check-out cerrado · con foto · dentro de la tienda (GPS)',lab,[{n:'Visitas con check-out',c:'#3a3e19',v:V('cierre')},{n:'Con foto',c:'#dd6b3a',v:V('foto')},{n:'Dentro de tienda',c:'#5b8fa8',v:V('geo')}],{pct:true}),
       avLinea('Estadía promedio en tienda','Minutos entre check-in y check-out',lab,[{n:'Minutos',c:'#a176b1',v:V('estadia')}],{dec:0,suf:' min'}),
-      avLinea('Disciplina de ruta','Cumplimiento de ruta (tienda programada) y asistencia (día trabajado)',lab,[{n:'Cumplimiento de ruta',c:'#3a3e19',v:V('ruta')},{n:'Asistencia',c:'#b6ad49',v:V('asis')}],{pct:true,meta:90}),
+      avLinea('Disciplina de ruta','Cumplimiento de ruta (tienda programada) y asistencia (día trabajado)'+(nums.some(n=>F[n].asisMan>0)?' · ✍️ capturas manuales incluidas: '+nums.map(n=>F[n].asisMan>0?avEtq(n)+': '+F[n].asisMan:'').filter(Boolean).join(', '):''),lab,[{n:'Cumplimiento de ruta',c:'#3a3e19',v:V('ruta')},{n:'Asistencia',c:'#b6ad49',v:V('asis')}],{pct:true,meta:90}),
       avLinea('Cuotas: cumplimiento semanal','Pzas vendidas ÷ cuota de la semana (4 cadenas ODV)',cuotaLab,[{n:'% de cuota',c:'#2e8b57',v:cuotaNums.map(n=>F[n].cuota)}],{pct:true}),
       avBarras('Caducidades capturadas','Lotes nuevos y seguimientos por semana',lab,[{n:'Lotes nuevos',c:'#dd6b3a',v:V('cad').map(v=>v||0)},{n:'Seguimientos',c:'#b6ad49',v:V('cadSeg').map(v=>v||0)}]),
       avLinea('Anticipación al capturar caducidades','Días entre la captura y la fecha de caducidad (más = mejor)',lab,[{n:'Días de anticipación',c:'#dd6b3a',v:V('ant')}],{dec:0,suf:' d'}),
@@ -7704,6 +7705,44 @@ function cmGuardar(){
   }catch(e){ toast('⚠️ No se pudo guardar: '+e.message, 6500); }
 }
 
+/* v216: deshacer capturas manuales (las marcadas manual:true). Borra local y en la nube (capturas_medi). */
+function abrirDeshacerManuales(){
+  if(!['Supervisor','Coordinador','Admin'].includes(currentUser.perfil)){ toast('Solo supervisión / administración puede deshacer capturas manuales.'); return; }
+  const vis=new Set(equipoVisibleParaMi().map(u=>u.usuario));
+  const man=getCapturas().filter(c=>c && c.manual===true && c.id && vis.has(c.usuario));
+  if(!man.length){ toast('No hay capturas manuales para deshacer.'); return; }
+  const por=new Map();
+  man.forEach(c=>{ const o=por.get(c.usuario)||{n:0,ent:0,dias:new Set(),nom:c.persona||c.usuario}; o.n++; if(c.tipo==='entrada_tienda') o.ent++; if(c.fecha_registro) o.dias.add(fechaLocal(c.fecha_registro)); por.set(c.usuario,o); });
+  const filas=[...por.entries()].sort((a,b)=>String(a[1].nom).localeCompare(String(b[1].nom))).map(([us,o])=>{
+    const d=[...o.dias].sort();
+    return `<label style="display:flex; gap:8px; align-items:flex-start; padding:7px 4px; border-bottom:1px solid var(--line,#eee); font-size:13px;"><input type="checkbox" class="dmChk" value="${pcEsc(us)}" checked style="margin-top:3px;">
+      <span><b>${pcEsc(nombreCorto(o.nom))}</b> <span style="color:var(--ink-soft);">(${pcEsc(us)})</span><br><span style="font-size:11.5px; color:var(--ink-soft);">${o.ent} visita(s) · ${d.length} día(s): ${d[0]} a ${d[d.length-1]}</span></span></label>`;
+  }).join('');
+  document.getElementById('modalBody').innerHTML=`<button class="close-x" onclick="closeModal()">✕</button>
+    <h2 style="margin-top:0;">↩️ Deshacer capturas manuales</h2>
+    <p style="font-size:12.5px; color:var(--ink-soft);">Se borran SOLO las capturas hechas a mano (✍️), de las personas que dejes marcadas, aquí y en la nube. Los check-ins reales hechos en el celular NO se tocan. Las incidencias de ruta tampoco.</p>
+    <div style="max-height:46vh; overflow:auto; border:1px solid var(--line,#e6e6d8); border-radius:8px; padding:2px 8px;">${filas}</div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Cancelar</button><button class="btn" id="dmBtn" style="background:var(--bad,#b3382c); color:#fff;" onclick="dmEjecutar()">Deshacer seleccionadas</button></div>`;
+  document.getElementById('modalBg').classList.add('open');
+}
+async function dmEjecutar(){
+  const us=new Set([...document.querySelectorAll('.dmChk:checked')].map(x=>x.value));
+  if(!us.size){ toast('Marca al menos una persona.'); return; }
+  const btn=document.getElementById('dmBtn'); if(btn){ btn.disabled=true; btn.textContent='Borrando…'; }
+  try{
+    const vis=new Set(equipoVisibleParaMi().map(u=>u.usuario));
+    const obj=getCapturas().filter(c=>c && c.manual===true && c.id && us.has(c.usuario) && vis.has(c.usuario));
+    const res=await Promise.all(obj.map(c=>borrarDeColeccion('capturas_medi', c.id).then(r=>({r,c}))));
+    const ok=new Set(res.filter(x=>x.r && x.r.ok).map(x=>x.c.id));
+    const resto=_capturasCache.filter(c=>!(c && ok.has(c.id)));
+    _capturasCache=resto; guardarLocalStorageSeguro(STORAGE_KEY, resto);
+    closeModal();
+    const fall=obj.length-ok.size;
+    toast(fall? `⚠️ Se deshicieron ${ok.size} de ${obj.length}; ${fall} no se pudieron borrar en la nube (permisos o conexión). Vuelve a intentar.` : `Listo: ${ok.size} captura(s) manual(es) deshechas.`, 7000);
+    try{ renderReportes(); }catch(e){} try{ renderRuta(); }catch(e){} try{ renderCumplimiento(); }catch(e){}
+  }catch(e){ toast('⚠️ No se pudo deshacer: '+e.message, 6500); if(btn){ btn.disabled=false; btn.textContent='Deshacer seleccionadas'; } }
+}
+
 /* v214: importar capturas manuales desde Excel. Hoja "Visitas": Usuario, Fecha, # Tienda, Cadena, Tienda, Hora entrada, Hora salida, Motivo, Comentario. Hoja "Incidencias": Usuario, Tipo, Desde, Hasta, Nota */
 function _cmHora(v){
   if(v===null||v===undefined||v==='') return '';
@@ -8965,8 +9004,10 @@ function renderCumplimiento(){
     const d = new Date(o.fecha+'T12:00:00');
     return {...o, nombre_corto:nombreCorto(o.nombre), dia:d.toLocaleDateString('es-MX',{weekday:'short'}), tiendasTxt:o.tiendas.join(', '), motivo};
   });
+  const _manE = new Map(); capturas.forEach(c=>{ if(!c.fecha_registro) return; const k=c.usuario+'|'+fechaLocal(c.fecha_registro); let o=_manE.get(k); if(!o){ o={m:0,r:0,me:0}; _manE.set(k,o); } if(c.manual===true){ o.m++; if(c.tipo==='entrada_tienda') o.me++; } else o.r++; });
+  let _manCaps=0, _manDias=0; diasPasados.forEach(o=>{ const x=_manE.get(o.usuario+'|'+o.fecha); if(x){ _manCaps+=x.me; if(x.m>0 && x.r===0) _manDias++; } });
   const asR = document.getElementById('cumpAsisResumen');
-  if(asR){ const n = diasPasados.length, f = inasis.length; asR.innerHTML = n ? `Asistencia del filtro: <b>${n-f} de ${n}</b> días planeados con captura (<b style="color:${f===0?'var(--good)':(f/n>0.1?'var(--bad)':'var(--warn)')}">${Math.round((n-f)/n*100)}%</b>) · ${f} día(s) sin captura. El día de hoy no se cuenta hasta que termine.` : 'No hay días planeados vencidos en este filtro.'; }
+  if(asR){ const n = diasPasados.length, f = inasis.length; asR.innerHTML = n ? `Asistencia del filtro: <b>${n-f} de ${n}</b> días planeados con captura (<b style="color:${f===0?'var(--good)':(f/n>0.1?'var(--bad)':'var(--warn)')}">${Math.round((n-f)/n*100)}%</b>) · ${f} día(s) sin captura. El día de hoy no se cuenta hasta que termine.${_manCaps?` <br>✍️ <b>${_manCaps} visita(s) capturadas a mano</b> están incluidas (${_manDias} día(s) de asistencia salen solo de captura manual).`:''}` : 'No hay días planeados vencidos en este filtro.'; }
   window._cumpAsistenciaBodyRows = inasis;
   window.render_cumpAsistenciaBody = function(){
     const rows2 = window._cumpAsistenciaBodyRows || [];
@@ -16441,14 +16482,15 @@ function sgAsis(M, uf, desde, hasta){
   getRutas().forEach(a=>{ if(!TIPOS_RESTAN_ASISTENCIA.has(a.tipo) || a.fecha<d0 || a.fecha>h || (uf && !uf(a.usuario))) return; const k=a.usuario+'|'+a.fecha; if(!plan.has(k)) plan.set(k,new Set()); });   /* v211 */
   if(!M.capsAll) M.capsAll = sgCapsTodas().filter(c=>c && c.usuario && c.fecha_registro);
   if(!M.capsDia){ M.capsDia = new Map(); M.capsAll.forEach(c=>{ const k=c.usuario+'|'+M.capDia(c); let e=M.capsDia.get(k); if(!e){ e=new Set(); M.capsDia.set(k,e); } if(c.tienda) e.add(c.tienda); }); }
-  let lab=0, trab=0, cambioTiendas=0, cambioDias=0; const sin=[], cambios=[];
+  if(!M.capsDiaMan){ M.capsDiaMan = new Map(); M.capsAll.forEach(c=>{ const k=c.usuario+'|'+M.capDia(c); let o=M.capsDiaMan.get(k); if(!o){ o={m:0,r:0,me:0}; M.capsDiaMan.set(k,o); } if(c.manual===true){ o.m++; if(c.tipo==='entrada_tienda') o.me++; } else o.r++; }); }   /* v217: captura manual vs real */
+  let lab=0, trab=0, cambioTiendas=0, cambioDias=0, manDias=0, manCaps=0; const sin=[], cambios=[];
   plan.forEach((pl,k)=>{ lab++; const [u,f]=k.split('|'); const e=M.capsDia.get(k);
     if(!e){ sin.push({usuario:u,fecha:f}); return; }
-    trab++;
+    trab++; { const mm=M.capsDiaMan.get(k); if(mm){ manCaps+=mm.me; if(mm.m>0 && mm.r===0) manDias++; } }
     const faltan=[...pl].filter(t=>!e.has(t)), extra=[...e].filter(t=>!pl.has(t));
     if(faltan.length && extra.length){ cambioTiendas+=extra.length; cambioDias++; cambios.push({usuario:u,fecha:f,tiendas:extra,programadas:faltan}); }
   });
-  return {lab, trab, pct:sgPct(trab,lab), sin, cambioTiendas, cambioDias, cambios};
+  return {lab, trab, pct:sgPct(trab,lab), sin, cambioTiendas, cambioDias, cambios, manDias, manCaps};
 }
 const sgEsPromo = u => /PROMOTOR/i.test((u&&u.rol)||'');
 /* tiendas de promotoría: tiendas programadas (tienda-día) vs. tiendas hechas, por persona; incluye la vacante */
@@ -16998,7 +17040,7 @@ function sgSlideResumen(M, CAD){
   const ch = sgCharolas(M);
   const insR = R.prog ? [`${R.real} de ${R.prog} visitas; <b>${R.prog-R.real}</b> sin evidencia.${peorRuta?` Más baja: <b>${SG_NOM[peorRuta.c]} ${sgP(peorRuta.r.pct)}</b>.`:''}`] : ['Aún no hay visitas programadas/capturadas para esta semana en la app.'];
   const AS = sgAsis(M), PR = sgPromo(M);
-  insR.push(`🗓 <b>Asistencia ${sgP(AS.pct)}</b>: ${AS.trab} de ${AS.lab} días con captura (ir a otra tienda cuenta como asistencia, no como ruta).`, `🏬 <b>Promotoría ${PR.hechas} de ${PR.plan} tiendas</b> (${sgP(PR.pct)}).`, `🔀 <b>${AS.cambioTiendas} tienda(s)</b> con cambio de ruta.`);
+  insR.push(`🗓 <b>Asistencia ${sgP(AS.pct)}</b>: ${AS.trab} de ${AS.lab} días con captura (ir a otra tienda cuenta como asistencia, no como ruta).${AS.manCaps?` <br>✍️ <b>${AS.manCaps} visita(s) capturadas a mano</b> (${AS.manDias} día(s) de asistencia se cuentan solo por captura manual).`:''}`, `🏬 <b>Promotoría ${PR.hechas} de ${PR.plan} tiendas</b> (${sgP(PR.pct)}).`, `🔀 <b>${AS.cambioTiendas} tienda(s)</b> con cambio de ruta.`);
   const cd = sgCharDemos(M); insR.push(`🥄 <b>${sgN(ch.sem)}</b> charolas en la semana (${sgN(ch.mes)} en el mes) · ≈${sgN(cd.pSem,1)} por degustadora.`);
   const T = CAD.cadRes, tot = T.total, topProd = T.topProd;
   // riesgo del producto con mayor riesgo, por cadena (gráfica chica)
@@ -17024,7 +17066,7 @@ function sgSlideResumen(M, CAD){
     ${sgCard('CUOTA MENSUAL (sueldo)', sgP(A.pctC,1), `${sgDe(A.real,A.cuota)}`, sgChipAA(A.vsAA), insC, sgColor(A.pctC,M.esperado))}
     ${sgCard('CUOTA BONO', sgP(A.pctE,1), `${sgDe(A.real,A.esc)}`, `ritmo esperado ${sgP(M.esperado)}`, insB, sgColor(A.pctE,M.esperado))}
     ${sgCard('DISTRIBUCIÓN', sgPD(A.dist,1), `${sgN(A.conv)} combinaciones con venta de ${sgN(A.obj)}`, `Objetivo ${SG_OBJ_DIST}% · ${A.dist>=SG_OBJ_DIST?'cumplido':'faltan '+sgN(SG_OBJ_DIST-A.dist,1)+' pts'}`, insD, sgColor(A.dist,SG_OBJ_DIST))}
-    ${sgCard('CUMPLIMIENTO RUTA', sgP(R.pct), `${R.real} realizadas de ${R.prog} (sem ${M.sem}) · <b>Asistencia ${sgP(AS.pct)}</b>`, `Centro ${sgP(Rc.pct)} · Foráneas ${sgP(Rf.pct)}`, insR, sgColor(R.pct,90))}
+    ${sgCard('CUMPLIMIENTO RUTA', sgP(R.pct), `${R.real} realizadas de ${R.prog} (sem ${M.sem}) · <b>Asistencia ${sgP(AS.pct)}</b>${AS.manCaps?` <small>(✍️ ${AS.manCaps} manuales)</small>`:''}`, `Centro ${sgP(Rc.pct)} · Foráneas ${sgP(Rf.pct)}`, insR, sgColor(R.pct,90))}
     ${sgCard('PRÓX. A CADUCAR (≤90 d)', sgM(tot.riesgoV), `${sgN(tot.riesgoPz)} pzas en riesgo de ${sgN(tot.cap90Pz)} capturadas`, `${sgN(tot.vencPz)} pzas ya vencidas`, insK, tot.riesgoPz>0?'var(--bad)':'var(--good)')}
   </div>
   <div class="sg-two2"><div><div class="sg-sec">Cubrimiento de cuota por cadena <small>(la línea marca el ritmo esperado ${sgP(M.esperado)})</small></div><div class="sg-cbars">${barras}</div><div class="sg-sec" style="margin-top:12px;">Participación de cada cadena en la cuota total</div>${stack}</div>
