@@ -707,6 +707,13 @@ body.hub-on #catalogoGrid{grid-template-columns:repeat(auto-fill,minmax(220px,1f
 /* ===== SEGUIMIENTO SEMANAL (slides) ===== */
 #view-seguimiento .sg-bar{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0 0 10px;}
 #view-seguimiento .sg-bar select, #view-seguimiento .sg-bar button{font-family:inherit; font-size:13px; padding:7px 12px; border-radius:9px; border:1px solid var(--line); background:#fff; color:var(--ink); cursor:pointer;}
+#view-seguimiento .sg-bar button.on{background:var(--ink); color:#fff; border-color:var(--ink); font-weight:700;}
+#view-seguimiento .sg-only-cad{display:none;}
+#view-seguimiento.sg-t-cad .sg-only-cad{display:inline;}
+#view-seguimiento.sg-t-cad .sg-only-pres{display:none;}
+.sg-selrow{display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:0 0 8px; font-size:12.5px;}
+.sg-selrow label{display:flex; gap:6px; align-items:center; font-weight:700;}
+.sg-selrow select{font-family:inherit; font-size:12.5px; padding:4px 8px; border-radius:8px; border:1px solid var(--line); background:#fff;}
 #view-seguimiento .sg-bar button.pri{background:var(--brand-dark); color:#fff; border-color:var(--brand-dark); font-weight:700;}
 #view-seguimiento .sg-bar .sp{flex:1;}
 #view-seguimiento .sg-hint{font-size:12px; color:var(--ink-soft); margin:0 0 10px;}
@@ -1541,7 +1548,9 @@ table.sg-t.ctl th{font-size:9px;padding:4px 4px;white-space:normal;line-height:1
       <p class="sg-hint">Hoja de trabajo para la junta semanal: sigue el orden de la presentación (resumen, equipo, cadenas, ruta e inversión). Usa las flechas del teclado, <b>▶ Presentar</b> para pantalla completa (tecla F; Esc para salir) o <b>Imprimir / PDF</b>. Todo se recalcula con los datos de la app.</p>
       <div class="sg-bar">
         <label>Semana <select id="sgSemana" onchange="sgCambiarSemana(this.value)"></select></label>
-        <label>Foro <select id="sgForo" onchange="sgCambiarForo(this.value)"><option value="completo">Completo (detalle)</option><option value="cuentas">Foro cuentas clave (resumen)</option></select></label>
+        <button id="sgTabPres" class="on" onclick="sgTab('pres')">📊 Presentación</button><button id="sgTabCad" onclick="sgTab('cad')">⏰ Caducidades</button>
+        <label class="sg-only-pres">Foro <select id="sgForo" onchange="sgCambiarForo(this.value)"><option value="completo">Completo (detalle)</option><option value="cuentas">Foro cuentas clave (resumen)</option></select></label>
+        <label class="sg-only-cad">Cadena <select id="sgCadSel" onchange="sgIrCad(this.value)"><option value="">Todas (evolución)</option><option value="WALMART">Walmart</option><option value="LA COMER">La Comer</option><option value="SAMS">Sam's</option><option value="HEB">HEB</option></select></label>
         <button onclick="sgIr(SG.idx-1)">‹ Anterior</button>
         <span id="sgPos" style="font-size:13px; color:var(--ink-soft);"></span>
         <button onclick="sgIr(SG.idx+1)">Siguiente ›</button>
@@ -2276,7 +2285,7 @@ function fmtMoney(n){ return '$' + Math.round(n).toLocaleString('es-MX'); }
 const _fmtFechaMX = new Intl.DateTimeFormat('sv-SE', {timeZone:'America/Mexico_City'});
 /* v134: toLocaleDateString con zona horaria es MUY lento en el celular y se llamaba miles de veces (una por captura) cada vez que se pintaba Inicio. Se usa un formateador reutilizable y una memoria de resultados. */
 let _todayCache = {t:0, v:''};
-function todayISO(){ const n=Date.now(); if(n-_todayCache.t<20000 && _todayCache.v) return _todayCache.v; _todayCache={t:n, v:_fmtFechaMX.format(new Date())}; return _todayCache.v; } // fecha de HOY en hora de México, no UTC
+function todayISO(){ if(window._sgHoy) return window._sgHoy; const n=Date.now(); if(n-_todayCache.t<20000 && _todayCache.v) return _todayCache.v; _todayCache={t:n, v:_fmtFechaMX.format(new Date())}; return _todayCache.v; } // fecha de HOY en hora de México, no UTC
 function horaLocal(iso){ if(!iso) return '—'; return new Date(iso).toLocaleTimeString('es-MX', {hour:'2-digit', minute:'2-digit', hour12:false, timeZone:'America/Mexico_City'}); }
 const _fechaLocalMemo = new Map();
 function fechaLocal(iso){ if(!iso) return '—'; let r=_fechaLocalMemo.get(iso); if(r!==undefined) return r; r=_fmtFechaMX.format(new Date(iso)); if(_fechaLocalMemo.size>20000) _fechaLocalMemo.clear(); _fechaLocalMemo.set(iso,r); return r; } // 'sv-SE' da formato AAAA-MM-DD
@@ -16678,11 +16687,11 @@ function sgExplMix(A, corto){
   return `<b>Huecos ${sgP(h,1)}</b>: combinaciones objetivo con inventario en cero hoy. Sin venta: ${sgP(sv,1)}. ${lect.charAt(0).toUpperCase()+lect.slice(1)}.`; }
 const SG_CAD_MAX_PZ = 1500;
 window._sgCadExcl = [];
-function sgCaducidad(){
+function sgCaducidad(hasta){
   let filas = [], todas = [];
   try{
     window._pcFuente = sgCapsTodas();
-    let base = pcFilasBase({}).filter(r=>SG_CAD.includes(r.cadena));
+    let base = pcFilasBase(hasta?{hasta}:{}).filter(r=>SG_CAD.includes(r.cadena));
     /* v170: un lote de más de SG_CAD_MAX_PZ piezas en una sola tienda/código es un error de captura (ej. 300,817 pzas de dip alcachofa en Sam's): se excluye y se avisa */
     window._sgCadExcl = base.filter(r=>r.piezas>SG_CAD_MAX_PZ);
     base = base.filter(r=>r.piezas<=SG_CAD_MAX_PZ);
@@ -18203,34 +18212,232 @@ function sgSlideEjec2(M, CAD){
 }
 
 function sgSlideIndice(M){
+  const btn = (it)=>`<div class="sg-idx">${it.map(([t,id],i)=>`<button onclick="sgIrId('${id}')"><b>${String(i+1).padStart(2,'0')}</b><span>${t}</span></button>`).join('')}</div>`;
   if(SG.foro==='cuentas'){
-    const it = [['01','Resumen general KPIs','resumen'],['02','Resumen del equipo','equipo'],['03','Resumen de inversión','invres'],['04','Walmart','cad_WALMART'],['05','La Comer','cad_LA COMER'],['06',"Sam's",'cad_SAMS'],['07','HEB','cad_HEB'],['08','Inversión (detalle)','inversion'],['09','Resumen ejecutivo','ejec1']];
-    const b = `<div class="sg-idx">${it.map(([n,t,id])=>`<button onclick="sgIrId('${id}')"><b>${n}</b><span>${t}</span></button>`).join('')}</div>`;
-    return sgSlide('indice','Índice · FORO CUENTAS CLAVE · SEMANA '+M.sem, 'Seguimiento cuentas ODV · resumen para la junta con cuentas clave · toca un tema para saltar', b, null, true);
+    const it = [['Resumen general KPIs','resumen'],['Resumen del equipo','equipo'],['Inversión en demos (mes, semana, año)','inv4'],['Plantilla y visitas (vistazo dic 2025)','hist'],['Resumen de inversión','invres'],['Walmart','cad_WALMART'],['La Comer','cad_LA COMER'],["Sam's",'cad_SAMS'],['HEB','cad_HEB'],['Inversión (detalle)','inversion'],['Resumen ejecutivo','ejec1']];
+    return sgSlide('indice','Índice · FORO CUENTAS CLAVE · SEMANA '+M.sem, 'Seguimiento cuentas ODV · resumen para la junta con cuentas clave · toca un tema para saltar', btn(it), null, true);
   }
-  const items = [['01','Resumen general KPIs'],['02','Resumen del equipo'],['03','Resumen de inversión'],['04','Walmart'],['05','La Comer'],['06',"Sam's"],['07','HEB'],['08','Cumplimiento de ruta'],['09','Inversión (detalle)'],['10','Resumen ejecutivo']];
-  const body = `<div class="sg-idx">${items.map(([n,t],i)=>`<button onclick="sgIrId('${['resumen','equipo','invres','cad_WALMART','cad_LA COMER','cad_SAMS','cad_HEB','ruta_Centro','inversion','ejec1'][i]}')"><b>${n}</b><span>${t}</span></button>`).join('')}</div>`;
-  return sgSlide('indice','Índice · AGENDA SEMANA '+M.sem, 'Seguimiento cuentas ODV · toca un tema para saltar', body, null, true);
+  const it = [['Resumen general KPIs','resumen'],['Resumen del equipo','equipo'],['Inversión en demos (mes, semana, año)','inv4'],['Plantilla y visitas (vistazo dic 2025)','hist'],['Resumen de inversión','invres'],['Walmart','cad_WALMART'],['La Comer','cad_LA COMER'],["Sam's",'cad_SAMS'],['HEB','cad_HEB'],['Cumplimiento de ruta','ruta_Centro'],['Inversión (detalle)','inversion'],['Resumen ejecutivo','ejec1']];
+  return sgSlide('indice','Índice · AGENDA SEMANA '+M.sem, 'Seguimiento cuentas ODV · toca un tema para saltar · las caducidades están en su propia pestaña', btn(it), null, true);
+}
+
+/* ========== v220: pestaña Caducidades + lámina 4 Inversión en demos + lámina Plantilla y visitas (histórico) ========== */
+const SG_HIST = {"fuente":"Hist\u00f3rico visitas ODV corregido + Demo vs sin demo (ene-2025 a 29-jul-2026)","sem":[{"w":"2024-12-30","pd":14,"pp":0,"vd":38,"vp":0,"inv":17050.0},{"w":"2025-01-06","pd":16,"pp":0,"vd":77,"vp":0,"inv":34265.0},{"w":"2025-01-13","pd":16,"pp":0,"vd":65,"vp":0,"inv":28795.0},{"w":"2025-01-20","pd":11,"pp":0,"vd":51,"vp":0,"inv":22441.0},{"w":"2025-01-27","pd":16,"pp":0,"vd":66,"vp":0,"inv":29291.0},{"w":"2025-02-03","pd":15,"pp":0,"vd":65,"vp":0,"inv":29138.0},{"w":"2025-02-10","pd":15,"pp":0,"vd":45,"vp":0,"inv":20209.0},{"w":"2025-02-17","pd":5,"pp":0,"vd":22,"vp":0,"inv":10101.0},{"w":"2025-02-24","pd":5,"pp":0,"vd":25,"vp":0,"inv":11220.0},{"w":"2025-03-03","pd":5,"pp":0,"vd":25,"vp":0,"inv":10665.0},{"w":"2025-03-10","pd":15,"pp":0,"vd":52,"vp":0,"inv":21887.0},{"w":"2025-03-17","pd":15,"pp":0,"vd":69,"vp":0,"inv":28929.0},{"w":"2025-03-24","pd":15,"pp":0,"vd":69,"vp":0,"inv":28948.0},{"w":"2025-03-31","pd":16,"pp":0,"vd":80,"vp":0,"inv":34003.0},{"w":"2025-04-07","pd":16,"pp":0,"vd":77,"vp":0,"inv":32829.0},{"w":"2025-04-14","pd":14,"pp":0,"vd":54,"vp":0,"inv":23102.0},{"w":"2025-04-21","pd":14,"pp":0,"vd":68,"vp":0,"inv":29014.0},{"w":"2025-04-28","pd":14,"pp":0,"vd":69,"vp":0,"inv":29191.0},{"w":"2025-05-05","pd":16,"pp":0,"vd":67,"vp":0,"inv":28318.0},{"w":"2025-05-12","pd":17,"pp":0,"vd":82,"vp":0,"inv":34717.0},{"w":"2025-05-19","pd":17,"pp":0,"vd":73,"vp":0,"inv":30964.0},{"w":"2025-05-26","pd":17,"pp":0,"vd":74,"vp":0,"inv":31438.0},{"w":"2025-06-02","pd":17,"pp":0,"vd":83,"vp":0,"inv":35331.0},{"w":"2025-06-09","pd":17,"pp":0,"vd":73,"vp":0,"inv":31049.0},{"w":"2025-06-16","pd":18,"pp":0,"vd":82,"vp":0,"inv":34880.0},{"w":"2025-06-23","pd":18,"pp":0,"vd":76,"vp":0,"inv":32453.0},{"w":"2025-06-30","pd":18,"pp":0,"vd":85,"vp":0,"inv":39518.0},{"w":"2025-07-07","pd":17,"pp":0,"vd":74,"vp":0,"inv":34601.0},{"w":"2025-07-14","pd":17,"pp":0,"vd":73,"vp":0,"inv":34204.0},{"w":"2025-07-21","pd":17,"pp":0,"vd":75,"vp":0,"inv":35221.0},{"w":"2025-07-28","pd":19,"pp":0,"vd":92,"vp":0,"inv":41068.0},{"w":"2025-08-04","pd":17,"pp":0,"vd":88,"vp":0,"inv":37687.0},{"w":"2025-08-11","pd":19,"pp":0,"vd":103,"vp":0,"inv":43910.0},{"w":"2025-08-18","pd":18,"pp":0,"vd":96,"vp":0,"inv":40958.0},{"w":"2025-08-25","pd":19,"pp":0,"vd":101,"vp":0,"inv":42989.0},{"w":"2025-09-01","pd":18,"pp":0,"vd":90,"vp":0,"inv":40740.0},{"w":"2025-09-08","pd":19,"pp":0,"vd":95,"vp":0,"inv":43148.0},{"w":"2025-09-15","pd":17,"pp":0,"vd":81,"vp":0,"inv":36795.0},{"w":"2025-09-22","pd":19,"pp":0,"vd":91,"vp":0,"inv":41276.0},{"w":"2025-09-29","pd":19,"pp":0,"vd":99,"vp":0,"inv":46064.0},{"w":"2025-10-06","pd":21,"pp":0,"vd":104,"vp":0,"inv":49080.0},{"w":"2025-10-13","pd":21,"pp":0,"vd":113,"vp":0,"inv":53339.0},{"w":"2025-10-20","pd":21,"pp":0,"vd":110,"vp":0,"inv":52097.0},{"w":"2025-10-27","pd":21,"pp":0,"vd":108,"vp":0,"inv":52627.0},{"w":"2025-11-03","pd":23,"pp":0,"vd":72,"vp":0,"inv":37246.0},{"w":"2025-11-10","pd":22,"pp":0,"vd":109,"vp":0,"inv":56492.0},{"w":"2025-11-17","pd":22,"pp":0,"vd":106,"vp":0,"inv":54849.0},{"w":"2025-11-24","pd":20,"pp":0,"vd":121,"vp":0,"inv":62802.0},{"w":"2025-12-01","pd":21,"pp":0,"vd":115,"vp":0,"inv":61858.0},{"w":"2025-12-08","pd":21,"pp":0,"vd":116,"vp":0,"inv":62405.0},{"w":"2025-12-15","pd":21,"pp":0,"vd":118,"vp":0,"inv":63285.0},{"w":"2025-12-22","pd":20,"pp":0,"vd":110,"vp":0,"inv":59030.0},{"w":"2025-12-29","pd":20,"pp":0,"vd":108,"vp":0,"inv":57735.0},{"w":"2026-01-05","pd":20,"pp":0,"vd":108,"vp":0,"inv":57853.0},{"w":"2026-01-12","pd":20,"pp":0,"vd":106,"vp":0,"inv":56710.0},{"w":"2026-01-19","pd":19,"pp":0,"vd":103,"vp":0,"inv":54886.0},{"w":"2026-01-26","pd":20,"pp":0,"vd":105,"vp":0,"inv":55486.0},{"w":"2026-02-02","pd":20,"pp":0,"vd":93,"vp":0,"inv":46248.0},{"w":"2026-02-09","pd":20,"pp":0,"vd":104,"vp":0,"inv":51537.0},{"w":"2026-02-16","pd":20,"pp":0,"vd":106,"vp":0,"inv":52616.0},{"w":"2026-02-23","pd":18,"pp":0,"vd":77,"vp":0,"inv":37851.0},{"w":"2026-03-02","pd":19,"pp":0,"vd":83,"vp":0,"inv":39965.0},{"w":"2026-03-09","pd":18,"pp":0,"vd":95,"vp":0,"inv":45945.0},{"w":"2026-03-16","pd":19,"pp":0,"vd":83,"vp":0,"inv":40200.0},{"w":"2026-03-23","pd":18,"pp":0,"vd":105,"vp":0,"inv":50806.0},{"w":"2026-03-30","pd":17,"pp":0,"vd":65,"vp":0,"inv":31495.0},{"w":"2026-04-06","pd":19,"pp":0,"vd":104,"vp":0,"inv":50507.0},{"w":"2026-04-13","pd":18,"pp":0,"vd":97,"vp":0,"inv":46939.0},{"w":"2026-04-20","pd":18,"pp":2,"vd":86,"vp":26,"inv":41675.0},{"w":"2026-04-27","pd":18,"pp":2,"vd":82,"vp":16,"inv":39516.0},{"w":"2026-05-04","pd":19,"pp":3,"vd":103,"vp":77,"inv":48892.0},{"w":"2026-05-11","pd":19,"pp":3,"vd":109,"vp":79,"inv":51669.0},{"w":"2026-05-18","pd":21,"pp":3,"vd":110,"vp":77,"inv":52274.0},{"w":"2026-05-25","pd":21,"pp":3,"vd":112,"vp":74,"inv":53679.0},{"w":"2026-06-01","pd":21,"pp":3,"vd":97,"vp":73,"inv":46155.0},{"w":"2026-06-08","pd":20,"pp":3,"vd":108,"vp":70,"inv":51242.0},{"w":"2026-06-15","pd":20,"pp":3,"vd":110,"vp":82,"inv":52183.0},{"w":"2026-06-22","pd":20,"pp":3,"vd":115,"vp":82,"inv":54507.0},{"w":"2026-06-29","pd":20,"pp":3,"vd":111,"vp":78,"inv":54083.0},{"w":"2026-07-06","pd":20,"pp":3,"vd":107,"vp":75,"inv":52583.0},{"w":"2026-07-13","pd":20,"pp":3,"vd":113,"vp":81,"inv":55665.0},{"w":"2026-07-20","pd":20,"pp":3,"vd":104,"vp":85,"inv":51422.0},{"w":"2026-07-27","pd":17,"pp":3,"vd":50,"vp":41,"inv":24650.0}],"mes":[{"m":"2025-01","pd":16,"pp":0,"vd":273,"vp":0,"inv":121142.0,"vso":266,"vcon":910,"vsin":660,"extra":66534,"ret":0.55},{"m":"2025-02","pd":16,"pp":0,"vd":174,"vp":0,"inv":78429.0,"vso":167,"vcon":1061,"vsin":656,"extra":67709,"ret":0.86},{"m":"2025-03","pd":16,"pp":0,"vd":230,"vp":0,"inv":96725.0,"vso":207,"vcon":1262,"vsin":698,"extra":116718,"ret":1.21},{"m":"2025-04","pd":16,"pp":0,"vd":302,"vp":0,"inv":128778.0,"vso":269,"vcon":1102,"vsin":648,"extra":122069,"ret":0.95},{"m":"2025-05","pd":17,"pp":0,"vd":322,"vp":0,"inv":136339.0,"vso":271,"vcon":1254,"vsin":696,"extra":151202,"ret":1.11},{"m":"2025-06","pd":18,"pp":0,"vd":332,"vp":0,"inv":141396.0,"vso":281,"vcon":1296,"vsin":687,"extra":171174,"ret":1.21},{"m":"2025-07","pd":20,"pp":0,"vd":345,"vp":0,"inv":161540.0,"vso":309,"vcon":1243,"vsin":662,"extra":179472,"ret":1.11},{"m":"2025-08","pd":19,"pp":0,"vd":436,"vp":0,"inv":186038.0,"vso":371,"vcon":1201,"vsin":680,"extra":193452,"ret":1.04},{"m":"2025-09","pd":19,"pp":0,"vd":382,"vp":0,"inv":173247.0,"vso":338,"vcon":938,"vsin":553,"extra":129952,"ret":0.75},{"m":"2025-10","pd":21,"pp":0,"vd":473,"vp":0,"inv":223321.0,"vso":438,"vcon":1089,"vsin":599,"extra":214449,"ret":0.96},{"m":"2025-11","pd":23,"pp":0,"vd":444,"vp":0,"inv":229988.0,"vso":442,"vcon":1309,"vsin":710,"extra":264882,"ret":1.15},{"m":"2025-12","pd":21,"pp":0,"vd":511,"vp":0,"inv":274410.0,"vso":511,"vcon":1787,"vsin":662,"extra":575040,"ret":2.1},{"m":"2026-01","pd":20,"pp":0,"vd":461,"vp":0,"inv":246411.0,"vso":461,"vcon":1184,"vsin":683,"extra":231119,"ret":0.94},{"m":"2026-02","pd":20,"pp":0,"vd":381,"vp":0,"inv":188956.0,"vso":381,"vcon":1255,"vsin":667,"extra":223960,"ret":1.19},{"m":"2026-03","pd":20,"pp":0,"vd":416,"vp":0,"inv":201117.0,"vso":416,"vcon":1138,"vsin":676,"extra":192255,"ret":0.96},{"m":"2026-04","pd":19,"pp":2,"vd":366,"vp":26,"inv":177402.0,"vso":366,"vcon":1218,"vsin":712,"extra":184957,"ret":1.04},{"m":"2026-05","pd":21,"pp":3,"vd":468,"vp":323,"inv":222765.0,"vso":468,"vcon":1273,"vsin":746,"extra":246568,"ret":1.11},{"m":"2026-06","pd":21,"pp":3,"vd":464,"vp":337,"inv":220246.0,"vso":464,"vcon":1181,"vsin":708,"extra":219462,"ret":1.0},{"m":"2026-07","pd":20,"pp":3,"vd":451,"vp":330,"inv":222243.0,"vso":451,"vcon":1241,"vsin":707,"extra":240903,"ret":null}],"fin":"2026-07-29"};
+SG.tab = 'pres'; SG.inv4 = null; SG.hist = {vista:'sem', per:'dic25'}; SG.hoyCad = null;
+/* fecha "de hoy" simulada (corte de semana) para recalcular caducidades como estaban al cierre de una semana */
+function sgConHoy(hoy, fn){ const k = window._sgHoy; window._sgHoy = hoy||null; try{ return fn(); } finally{ window._sgHoy = k; } }
+function sgHoyCad(){ return sgConHoy(null, ()=>{ const t = sgFechasSemana(SG.sem)[1], h = todayISO(); return t<h ? t : h; }); }
+function sgCadArma(M, hoy){
+  return sgConHoy(hoy, ()=>{
+    const cd = sgCaducidad(hoy); const invTot = {};
+    M.combos.forEach(c=>invTot[c.cadena]=(invTot[c.cadena]||0)+(c.inv_actual||0));
+    const porCad = {}; SG_CAD.forEach(c=>porCad[c]=sgCadResumen(cd.filas.filter(r=>r.cadena===c), invTot[c]||0));
+    const total = sgCadResumen(cd.filas, Object.values(invTot).reduce((a,b)=>a+b,0));
+    const topProd = pcAgregar(cd.filas.filter(r=>!r.vencido&&r.dias<=90), r=>r.producto).sort((a,b)=>b.valor-a.valor)[0];
+    return {filas:cd.filas, todas:cd.todas, porCad, cadRes:{total, topProd}, invTot};
+  });
+}
+/* ---------- gráficas SVG sencillas ---------- */
+function sgSvgLineas(labs, series, fmt, W, H){
+  W = W||620; H = H||250; const L=56,R=14,T=16,B=34, iw=W-L-R, ih=H-T-B;
+  const mx = Math.max(1, ...series.flatMap(s=>s.v.map(x=>x||0)))*1.12;
+  const X = i=> L + (labs.length>1 ? iw*i/(labs.length-1) : iw/2), Y = v=> T + ih - ih*(v||0)/mx;
+  let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;font-family:inherit">`;
+  for(let g=0; g<=4; g++){ const v = mx*g/4, y = Y(v); s += `<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="#e3e0d6" stroke-width="1"/><text x="${L-6}" y="${y+4}" font-size="11" text-anchor="end" fill="#6b6b66">${fmt?fmt(v):sgN(v)}</text>`; }
+  labs.forEach((l,i)=>{ s += `<text x="${X(i)}" y="${H-12}" font-size="11.5" text-anchor="middle" fill="#3a3a36">${sgEsc(l)}</text>`; });
+  series.forEach(se=>{
+    s += `<polyline fill="none" stroke="${se.c}" stroke-width="2.6" points="${se.v.map((v,i)=>X(i)+','+Y(v)).join(' ')}"/>`;
+    se.v.forEach((v,i)=>{ s += `<circle cx="${X(i)}" cy="${Y(v)}" r="3.6" fill="${se.c}"/><text x="${X(i)}" y="${Y(v)-8}" font-size="11" text-anchor="middle" font-weight="700" fill="${se.c}">${fmt?fmt(v):sgN(v)}</text>`; });
+  });
+  s += '</svg>';
+  return s + `<div style="display:flex;gap:14px;font-size:11.5px;margin-top:2px">${series.map(se=>`<span><i style="display:inline-block;width:12px;height:4px;background:${se.c};border-radius:2px;margin-right:5px;vertical-align:middle"></i>${sgEsc(se.n)}</span>`).join('')}</div>`;
+}
+function sgSvgBarrasLinea(labs, bars, line, W, H){
+  W = W||760; H = H||300; const L=48,R=48,T=22,B=44, iw=W-L-R, ih=H-T-B, n=labs.length;
+  const tot = labs.map((_,i)=>bars.reduce((a,b)=>a+(b.v[i]||0),0));
+  const mx = Math.max(1, ...tot)*1.18, mxl = Math.max(1, ...line.v.map(x=>x||0))*1.5;
+  const step = iw/n, bw = Math.min(54, step*0.62);
+  let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;font-family:inherit">`;
+  for(let g=0; g<=4; g++){ const y = T+ih-ih*g/4; s += `<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="#e3e0d6"/><text x="${L-6}" y="${y+4}" font-size="11" text-anchor="end" fill="#6b6b66">${sgN(mx*g/4)}</text><text x="${W-R+6}" y="${y+4}" font-size="11" fill="#dd6b3a">${sgN(mxl*g/4)}</text>`; }
+  labs.forEach((l,i)=>{
+    const cx = L+step*(i+.5); let y0 = T+ih;
+    bars.forEach(b=>{ const h = ih*(b.v[i]||0)/mx; if(h>0){ s += `<rect x="${cx-bw/2}" y="${y0-h}" width="${bw}" height="${h}" fill="${b.c}" rx="3"/>`; y0 -= h; } });
+    s += `<text x="${cx}" y="${y0-5}" font-size="11.5" text-anchor="middle" font-weight="700" fill="#2b2b28">${sgN(tot[i])}</text><text x="${cx}" y="${H-24}" font-size="11.5" text-anchor="middle" fill="#3a3a36">${sgEsc(l[0])}</text>${l[1]?`<text x="${cx}" y="${H-10}" font-size="10" text-anchor="middle" fill="#6b6b66">${sgEsc(l[1])}</text>`:''}`;
+  });
+  const Y2 = v=> T+ih-ih*(v||0)/mxl, X2 = i=> L+step*(i+.5);
+  s += `<polyline fill="none" stroke="#dd6b3a" stroke-width="2.8" points="${line.v.map((v,i)=>X2(i)+','+Y2(v)).join(' ')}"/>`;
+  line.v.forEach((v,i)=>{ s += `<circle cx="${X2(i)}" cy="${Y2(v)}" r="4" fill="#dd6b3a" stroke="#fff" stroke-width="1.5"/><text x="${X2(i)}" y="${Y2(v)-9}" font-size="12" text-anchor="middle" font-weight="800" fill="#b8501f" stroke="#fff" stroke-width="3.5" paint-order="stroke">${sgN(v)}</text>`; });
+  s += '</svg>';
+  return s + `<div style="display:flex;gap:16px;font-size:11.5px;margin-top:2px;flex-wrap:wrap">${bars.map(b=>`<span><i style="display:inline-block;width:11px;height:11px;background:${b.c};border-radius:3px;margin-right:5px;vertical-align:middle"></i>${sgEsc(b.n)} (barras, eje izq.)</span>`).join('')}<span><i style="display:inline-block;width:14px;height:4px;background:#dd6b3a;border-radius:2px;margin-right:5px;vertical-align:middle"></i>${sgEsc(line.n)} (línea, eje der.)</span></div>`;
+}
+/* ---------- pestaña CADUCIDADES: evolución semanal ---------- */
+function sgSlideCadSem(M, CAD){
+  const sems = sgTodasSemanas().filter(w=>w<=SG.sem);
+  const hoyReal = sgConHoy(null, ()=>todayISO());
+  const rows = sems.map(w=>{
+    const fin = sgFechasSemana(w)[1], hoy = fin<hoyReal ? fin : hoyReal;
+    const cd = sgConHoy(hoy, ()=>sgCaducidad(hoy));
+    const por = {}; SG_CAD.forEach(c=>por[c] = sgConHoy(hoy, ()=>sgCadResumen(cd.filas.filter(r=>r.cadena===c), CAD.invTot[c]||0)));
+    const tot = sgConHoy(hoy, ()=>sgCadResumen(cd.filas, Object.values(CAD.invTot).reduce((a,b)=>a+b,0)));
+    return {w, hoy, por, tot, n:cd.filas.length};
+  });
+  const cur = rows[rows.length-1], prev = rows.length>1 ? rows[rows.length-2] : null;
+  const dl = (a,b)=> (prev==null||b==null) ? '' : (a>b ? `<span style="color:var(--bad)">▲ ${sgM(a-b)} vs sem. anterior</span>` : (a<b ? `<span style="color:var(--good)">▼ ${sgM(b-a)} vs sem. anterior</span>` : 'igual que la sem. anterior'));
+  const t = cur.tot, tp = prev ? prev.tot : null;
+  const k = (l,v,e,cls)=>`<div class="sg-k"><span>${l}</span><b class="${cls||''}">${v}</b><em>${e||''}</em></div>`;
+  const kp = `<div class="sg-k6">${k('RIESGO ≤90 DÍAS', sgM(t.riesgoV), dl(t.riesgoV, tp&&tp.riesgoV), 'bad')}${k('VENCIDO SIN RETIRAR', sgM(t.vencV), dl(t.vencV, tp&&tp.vencV)+' · '+sgN(t.vencPz)+' pzas', 'bad')}${k('VENCE EN 0–10 DÍAS', sgN(t.d10Pz)+' pzas', 'por atender esta semana', 'warn')}${k('RIESGO / INVENTARIO', sgPD(t.pctInv,1), 'piezas en riesgo vs inventario actual')}${k('VOLUMEN REGISTRADO', sgN(t.piezas)+' pzas', sgM(t.valor)+' · '+sgN(t.lotes)+' lotes')}${k('CORTE', sgFmtCorta(cur.hoy), 'capturas hasta este día · semana '+cur.w)}</div>`;
+  const cell = (r,c)=>{ const x = c ? r.por[c] : r.tot; return `<td class="n" style="${c?'':'font-weight:700'}">${sgM(x.riesgoV)}</td>`; };
+  const tbl = `<div class="sg-tblwrap"><table class="sg-t sm"><thead><tr><th>Semana</th><th class="n">Riesgo ≤90 d (total)</th>${SG_CAD.map(c=>`<th class="n">${SG_NOM[c]}</th>`).join('')}<th class="n">Vencido sin retirar</th><th class="n">0–10 días (pzas)</th></tr></thead><tbody>${rows.slice(-8).reverse().map(r=>`<tr><td style="white-space:nowrap"><b>S${r.w}</b> <small>${sgFmtCorta(r.hoy)}</small></td>${cell(r,null)}${SG_CAD.map(c=>cell(r,c)).join('')}<td class="n" style="color:${r.tot.vencV>0?'var(--bad)':'inherit'}">${sgM(r.tot.vencV)}</td><td class="n">${sgN(r.tot.d10Pz)}</td></tr>`).join('')}</tbody></table></div>`;
+  const graf = sgSvgLineas(rows.map(r=>'S'+r.w), [{n:'Riesgo ≤90 días ($)', c:'#c0392b', v:rows.map(r=>Math.round(r.tot.riesgoV))}, {n:'Vencido sin retirar ($)', c:'#dd6b3a', v:rows.map(r=>Math.round(r.tot.vencV))}], v=>'$'+sgN(v/1000,0)+'k');
+  const peor = SG_CAD.map(c=>({c, v:cur.por[c].riesgoV})).sort((a,b)=>b.v-a.v)[0];
+  const mejora = prev && t.riesgoV<tp.riesgoV;
+  const ins = `<div class="sg-box warn"><b>Qué está pasando</b>
+    <p>• ${prev ? (mejora ? `El riesgo <b>bajó</b> ${sgM(tp.riesgoV-t.riesgoV)} contra la semana anterior: se está moviendo producto o se están retirando lotes.` : (t.riesgoV>tp.riesgoV ? `El riesgo <b>subió</b> ${sgM(t.riesgoV-tp.riesgoV)} contra la semana anterior: entran más lotes con fecha corta de lo que se vende.` : 'El riesgo se mantiene igual que la semana anterior.')) : 'Primera semana con capturas.'}</p>
+    <p>• Donde más pesa: <b>${SG_NOM[peor.c]}</b> con ${sgM(peor.v)} en riesgo (${sgP(sgPct(peor.v,t.riesgoV),0)} del total).${CAD.cadRes.topProd?` Producto más expuesto: <b>${sgEsc(CAD.cadRes.topProd.k)}</b> (${sgM(CAD.cadRes.topProd.valor)}).`:''}</p>
+    <p>• Vencido sin retirar: <b>${sgM(t.vencV)}</b> (${sgN(t.vencPz)} pzas). Es lo que hay que sacar de anaquel primero.</p></div>`;
+  const body = `${kp}<div class="sg-split"><div><div class="sg-sec">Riesgo de caducidad por semana y cadena <small>(últimas 8 semanas · foto al cierre de cada una)</small></div>${tbl}</div><div><div class="sg-sec">Evolución semanal</div>${graf}${ins}</div></div>
+  <div class="sg-foot">Cada semana se recalcula como si hoy fuera su domingo: solo cuentan las capturas hechas hasta ese día y los días para caducar se miden desde ahí. La velocidad de venta usada para estimar el riesgo es la actual de cada tienda. Usa la barra de arriba para cambiar de semana y las láminas siguientes para el detalle por cadena (familia, código, rango de días, CEDIS).</div>`;
+  return sgSlide('cadsem', 'SEGUIMIENTO SEMANAL DE CADUCIDADES', 'Cierre de la semana '+SG.sem+' · las 4 cadenas', body, null, true);
+}
+function sgTab(v){
+  SG.tab = v==='cad' ? 'cad' : 'pres'; SG.idx = 0;
+  const vw = document.getElementById('view-seguimiento'); if(vw) vw.classList.toggle('sg-t-cad', SG.tab==='cad');
+  ['sgTabPres','sgTabCad'].forEach(id=>{ const b=document.getElementById(id); if(b) b.classList.toggle('on', (id==='sgTabCad')===(SG.tab==='cad')); });
+  if(_sgCapsEstado.cargando) return renderSeguimiento(true);
+  sgConstruir(); const j=document.getElementById('sgJump'); if(j) j.innerHTML=''; sgPaint();
+}
+function sgIrCad(v){ if(!v) return sgIrId('cadsem'); sgIrId('cad1_'+v); }
+/* ---------- LÁMINA 4: Inversión en demos (año / mes / semana) ---------- */
+function sgInv4Est(){ const I = SG.inv4 || (SG.inv4 = {anio:2026, sem:SG.sem, m25:'2025-12', w25:''}); if(!sgTodasSemanas().includes(I.sem)) I.sem = SG.sem; return I; }
+function sgInv4Re(){ sgRehacer({inv4:()=>sgSlideInv4(SG.M)}); }
+function sgInv4Set(k, v){
+  const I = sgInv4Est();
+  if(k==='anio'){ I.anio = +v; }
+  else if(k==='mes'){ const ws = sgTodasSemanas().filter(w=>sgMesDeSem(w).k===v); I.sem = ws[ws.length-1]; }
+  else if(k==='sem'){ I.sem = +v; }
+  else if(k==='m25'){ I.m25 = v; I.w25 = ''; }
+  else if(k==='w25'){ I.w25 = v; }
+  sgInv4Re();
+}
+function sgInv4Torre(c, v){ sgSetTorre(c, 'cierre', v); sgInv4Re(); }
+const SG_MES_NUM = {octubre:'10', noviembre:'11', diciembre:'12'};
+function sgSlideInv4(M0){
+  const I = sgInv4Est(), pf = (n,d)=>(n==null||!isFinite(n))?'—':(Math.round(n*Math.pow(10,d||1))/Math.pow(10,d||1)).toLocaleString('es-MX',{minimumFractionDigits:d||1,maximumFractionDigits:d||1})+'%';
+  const selAnio = `<label>Año <select onchange="sgInv4Set('anio',this.value)"><option value="2026" ${I.anio===2026?'selected':''}>2026</option><option value="2025" ${I.anio===2025?'selected':''}>2025 (histórico)</option></select></label>`;
+  if(I.anio===2025) return sgSlideInv4_25(I, selAnio);
+  const todas = sgTodasSemanas(), MM = sgMesDeSem(I.sem);
+  const meses = [...new Map(todas.map(w=>[sgMesDeSem(w).k, sgMesDeSem(w)])).values()];
+  const semsMes = todas.filter(w=>sgMesDeSem(w).k===MM.k);
+  const selMes = `<label>Mes <select onchange="sgInv4Set('mes',this.value)">${meses.map(m=>`<option value="${m.k}" ${m.k===MM.k?'selected':''}>${m.nom[0].toUpperCase()+m.nom.slice(1)}</option>`).join('')}</select></label>`;
+  const selSem = `<label>Semana (corte) <select onchange="sgInv4Set('sem',this.value)">${semsMes.map(w=>`<option value="${w}" ${w===I.sem?'selected':''}>S${w} · ${sgFmtCorta(sgFechasSemana(w)[0])}–${sgFmtCorta(sgFechasSemana(w)[1])}</option>`).join('')}</select></label>`;
+  const sel = `<div class="sg-selrow">${selAnio}${selMes}${selSem}<span class="sg-note">El mes acumula desde su primera semana hasta la que elijas.</span></div>`;
+  let M = (I.sem===M0.sem) ? M0 : null;
+  if(!M){ const keep = SG_SIN_CUOTA; M = sgModelo(I.sem); SG_SIN_CUOTA = keep; }
+  sgCostoDegustarHtml(M); const CD = window._sgCD;
+  if(!CD) return sgSlide('inv4','INVERSIÓN EN DEMOS', '', sel+'<div class="sg-empty big">No hay personas de degustación en este periodo.</div>', null, true);
+  const IC = sgInvCad(M), ID = sgInvCalc(M,'','so','Degustación');
+  const dMes = ID.diasVent||1, dPer = IC.dPer, T = IC.T;
+  const proy = CD.totMes*dPer/dMes;
+  const d1 = pf;
+  const k = (l,v,e,cls)=>`<div class="sg-k"><span>${l}</span><b class="${cls||''}">${v}</b><em>${e||''}</em></div>`;
+  const kp = `<div class="sg-k6">${k('INVERSIÓN DEMOS · SEMANA S'+M.sem, sgM(CD.totSem), `nómina ${sgM(CD.nomSem)} + tickets ${sgM(CD.gSem)} + material ${sgM(CD.matSem)}`)}${k('INVERSIÓN DEMOS · MES A LA FECHA', sgM(CD.totMes), `S${M.weeks[0]}–S${M.sem} (${dMes} días): nómina ${sgM(CD.nomMes)} · tickets ${sgM(CD.gMes)} · material ${sgM(CD.matMes)}`)}${k('% DEL SELL OUT A COSTO · SEMANA', d1(sgPct(CD.totSem,CD.sellSemSI)), 'sell out a costo de factura de las tiendas que atienden las demos')}${k('% DEL SELL OUT A COSTO · MES', d1(sgPct(CD.totMes,CD.sellMesSI)), `sell out a costo ${sgM(CD.sellMesSI)} · vs las 4 cadenas completas: ${d1(sgPct(CD.totMes,IC.I.T.sellMesSI))}`)}${k('% DEL SELL IN A LA FECHA', d1(sgPct(CD.totMes,T.fact)), `contra ${sgM(T.fact)} facturado`)}${k('% DE LA PROYECCIÓN DE SELL IN', d1(sgPct(proy,T.cierre)), `inversión proyectada ${sgM(proy)} (al ritmo actual, ${dPer} días) sobre ${sgM(T.cierre)}`, 'warn')}</div>`;
+  /* tabla por cadena */
+  const fila = (f,r)=>{ const sell = f.sellMesSI, inv = f.iMes; return `<tr><td><b>${SG_NOM[f.c]}</b></td><td class="n">${sgM(f.sellSemSI)}</td><td class="n">${sgM(f.iSem)}</td><td class="n">${d1(sgPct(f.iSem,f.sellSemSI))}</td><td class="n">${sgM(sell)}</td><td class="n">${sgM(f.nMes)}</td><td class="n">${sgM(f.gM)}</td><td class="n" style="font-weight:700">${sgM(inv)}</td><td class="n" style="font-weight:700">${d1(sgPct(inv,sell))}</td><td class="n">${sgM(r.fact)}</td><td class="n">${d1(sgPct(inv,r.fact))}</td><td class="n">${sgM(r.cierre)}</td><td class="n" style="background:rgba(255,200,0,.18)">${d1(sgPct(inv*dPer/dMes,r.cierre))}</td></tr>`; };
+  const sumF = ID.filas.reduce((a,f)=>({iSem:a.iSem+f.iSem, iMes:a.iMes+f.iMes}), {iSem:0,iMes:0});
+  const ajMes = CD.totMes - sumF.iMes, ajSem = CD.totSem - sumF.iSem;
+  const rowsC = ID.filas.map(f=>fila(f, IC.rows.find(r=>r.c===f.c))).join('');
+  const rowMat = `<tr><td><b>Material</b> <small>(no se reparte por cadena)</small></td><td class="n">—</td><td class="n">${sgM(ajSem)}</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n" style="font-weight:700">${sgM(ajMes)}</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td></tr>`;
+  const rowT = `<tr class="tot"><td>Total demos</td><td class="n">${sgM(CD.sellSemSI)}</td><td class="n">${sgM(CD.totSem)}</td><td class="n">${d1(sgPct(CD.totSem,CD.sellSemSI))}</td><td class="n">${sgM(CD.sellMesSI)}</td><td class="n">${sgM(CD.nomMes)}</td><td class="n">${sgM(CD.gMes)}</td><td class="n">${sgM(CD.totMes)}</td><td class="n">${d1(sgPct(CD.totMes,CD.sellMesSI))}</td><td class="n">${sgM(T.fact)}</td><td class="n">${d1(sgPct(CD.totMes,T.fact))}</td><td class="n">${sgM(T.cierre)}</td><td class="n" style="background:rgba(255,200,0,.18)">${d1(sgPct(proy,T.cierre))}</td></tr>`;
+  const tbl = `<div class="sg-tblwrap" style="flex-shrink:0"><table class="sg-t sm inv1"><thead><tr><th rowspan="2">Cadena</th><th colspan="3" style="text-align:center">Semana S${M.sem}</th><th colspan="8" style="text-align:center">Mes a la fecha (S${M.weeks[0]}–S${M.sem})</th><th colspan="2" style="text-align:center">Proyección sell in</th></tr><tr><th class="n">Sell out costo</th><th class="n">Inversión</th><th class="n">%</th><th class="n">Sell out costo</th><th class="n">Nómina</th><th class="n">Tickets</th><th class="n">Inversión</th><th class="n">% s/ sell out</th><th class="n">Sell in a la fecha</th><th class="n">% s/ sell in</th><th class="n">Sell in proy. cierre</th><th class="n">% inv. al cierre</th></tr></thead><tbody>${rowsC}${rowMat}${rowT}</tbody></table></div>`;
+  const ed = `<div class="sg-desc">Proyección de sell in al cierre (Torre de Control, ${SG_TORRE_DEF.fecha}) — escribe aquí la de esta semana: ${SG_CAD.map(c=>{ const r = IC.rows.find(q=>q.c===c); return `<label>${SG_NOM[c]} <input style="width:96px" type="number" step="1000" min="0" value="${Math.round(r.cierre)}" onchange="sgInv4Torre('${c}',this.value)"></label>`; }).join('')}</div>`;
+  /* año pasado, mismo mes completo */
+  const m25 = SG_HIST.mes.find(x=>x.m==='2025-'+(SG_MES_NUM[MM.k]||'12'));
+  const ly = m25 ? `<p>• <b>Mismo mes del año pasado</b> (${MM.nom} 2025, mes completo): ${sgM(m25.inv)} en ${sgN(m25.vd)} visitas de demo = ${sgM(m25.inv/m25.vd)} por visita${m25.ret!=null?` · retorno $${m25.ret.toFixed(2)} de venta extra por cada $1`:''}. Hoy llevamos ${sgM(CD.totMes)} con ${CD.n} personas de demo.</p>` : '';
+  const rk = ID.filas.map(f=>({c:f.c, p:sgPct(f.iMes,f.sellMesSI)})).filter(x=>x.p!=null).sort((a,b)=>b.p-a.p);
+  const ins = `<div class="sg-box warn" style="margin-top:6px"><b>Lectura rápida</b>
+    <p>• En el mes las demos cuestan <b>${sgM(CD.totMes)}</b> = <b>${d1(sgPct(CD.totMes,CD.sellMesSI))}</b> del sell out a costo de las tiendas que atienden (${d1(sgPct(CD.totSem,CD.sellSemSI))} en la semana S${M.sem}).</p>
+    <p>• Contra sell in: <b>${d1(sgPct(CD.totMes,T.fact))}</b> de lo facturado a la fecha; si seguimos a este ritmo cerramos con ${sgM(proy)} = <b>${d1(sgPct(proy,T.cierre))}</b> de la proyección${IC.fuente==='torre'?' de la Torre':' (estimada con el ritmo de la app; falta la proyección de la Torre)'}.</p>
+    ${rk.length>1?`<p>• Donde más pesa: <b>${SG_NOM[rk[0].c]}</b> (${d1(rk[0].p)} del sell out); donde menos: <b>${SG_NOM[rk[rk.length-1].c]}</b> (${d1(rk[rk.length-1].p)}).</p>`:''}${ly}</div>`;
+  const foot = `<div class="sg-foot" style="font-size:11px;line-height:1.3">Costo de demos = nómina de degustación + tickets + material. Sell out a costo = piezas × costo de factura 2026 de las tiendas que atienden las demos. Sell in y proyección: Torre de Control (editable). Inversión proyectada = costo a la fecha ÷ días transcurridos × días del periodo.</div>`;
+  return sgSlide('inv4', 'INVERSIÓN EN DEMOS · MES, SEMANA Y AÑO', `Cuánto cuestan las demos y qué parte del sell out y del sell in representan · semana ${M.sem}`, sel+kp+tbl+ed+ins+foot, null, true);
+}
+function sgSlideInv4_25(I, selAnio){
+  const H = SG_HIST.mes.filter(x=>x.m.startsWith('2025'));
+  const MN = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+  const selMes = `<label>Mes <select onchange="sgInv4Set('m25',this.value)">${H.map(x=>`<option value="${x.m}" ${x.m===I.m25?'selected':''}>${MN[+x.m.slice(5)-1]}</option>`).join('')}</select></label>`;
+  const ws = SG_HIST.sem.filter(x=>x.w.slice(0,7)===I.m25 || (x.w>= I.m25+'-01' && x.w<=I.m25+'-31'));
+  const selSem = `<label>Semana (inicia lunes) <select onchange="sgInv4Set('w25',this.value)"><option value="" ${!I.w25?'selected':''}>Mes completo</option>${ws.map(x=>`<option value="${x.w}" ${x.w===I.w25?'selected':''}>${sgFmtCorta(x.w)}</option>`).join('')}</select></label>`;
+  const sel = `<div class="sg-selrow">${selAnio}${selMes}${selSem}<span class="sg-note">2025 es histórico: nómina estimada por persona (sueldo diario) + visitas del histórico corregido. No hay sell out a costo ni sell in de ese año en la app.</span></div>`;
+  const m = H.find(x=>x.m===I.m25) || H[H.length-1], w = I.w25 ? SG_HIST.sem.find(x=>x.w===I.w25) : null;
+  const X = w || m, per = w ? 'semana del '+sgFmtCorta(w.w) : MN[+m.m.slice(5)-1]+' 2025';
+  const cpv = X.vd>0 ? X.inv/X.vd : null;
+  const k = (l,v,e,cls)=>`<div class="sg-k"><span>${l}</span><b class="${cls||''}">${v}</b><em>${e||''}</em></div>`;
+  const kp = `<div class="sg-k6">${k('INVERSIÓN EN DEMOS', sgM(X.inv), per)}${k('VISITAS DE DEMO', sgN(X.vd), 'con evidencia de visita')}${k('COSTO POR VISITA', sgM(cpv), 'inversión ÷ visitas')}${k('PERSONAS DE DEMO', sgN(X.pd), w?'con visita esa semana':'con visita en el mes')}${k('VENTA EXTRA POR DEMO', m.extra!=null&&!w?sgM(m.extra):'—', w?'solo se calcula por mes':'venta del día con demo − sin demo, a precio de venta')}${k('RETORNO POR $1', m.ret!=null&&!w?'$'+m.ret.toFixed(2):'—', w?'solo por mes':'venta extra ÷ inversión', (m.ret!=null&&m.ret>=1)?'good':'warn')}</div>`;
+  const tbl = `<div class="sg-tblwrap"><table class="sg-t sm"><thead><tr><th>Mes 2025</th><th class="n">Personas demo</th><th class="n">Visitas demo</th><th class="n">Inversión</th><th class="n">Costo por visita</th><th class="n">Venta extra</th><th class="n">Retorno por $1</th></tr></thead><tbody>${H.map(x=>`<tr style="${x.m===m.m?'background:rgba(255,200,0,.2);font-weight:700':''}"><td>${MN[+x.m.slice(5)-1]}</td><td class="n">${sgN(x.pd)}</td><td class="n">${sgN(x.vd)}</td><td class="n">${sgM(x.inv)}</td><td class="n">${sgM(x.vd?x.inv/x.vd:null)}</td><td class="n">${x.extra!=null?sgM(x.extra):'—'}</td><td class="n">${x.ret!=null?'$'+x.ret.toFixed(2):'—'}</td></tr>`).join('')}</tbody></table></div>`;
+  const best = H.filter(x=>x.ret!=null).sort((a,b)=>b.ret-a.ret)[0];
+  const ins = `<div class="sg-box warn" style="margin-top:6px"><b>Lectura rápida</b><p>• ${per}: ${sgM(X.inv)} en ${sgN(X.vd)} visitas (${sgM(cpv)} por visita).</p>${best?`<p>• El mejor retorno de 2025 fue en <b>${MN[+best.m.slice(5)-1]}</b>: $${best.ret.toFixed(2)} de venta extra por cada $1 invertido.</p>`:''}</div>`;
+  return sgSlide('inv4', 'INVERSIÓN EN DEMOS · MES, SEMANA Y AÑO', 'Histórico 2025 · nómina estimada de las demos y visitas con evidencia', sel+kp+tbl+ins, null, true);
+}
+/* ---------- LÁMINA: plantilla y visitas (histórico + vistazo diciembre 2025) ---------- */
+function sgHistSet(k, v){ SG.hist[k] = v; sgRehacer({hist:()=>sgSlideHist(SG.M)}); }
+function sgHistLive(M){
+  const f = sgFechasSemana(M.weeks[0])[0], t = M.t0, vis = new Set(), us = new Set();
+  M.caps.forEach(c=>{ if(c.gasto_manual) return; const d = M.capDia(c); if(d<f || d>t) return; vis.add(c.usuario+'|'+d+'|'+_nTienda(c.tienda)); us.add(c.usuario); });
+  let nd = 0, np = 0; try{ nd = sgInvPers(M,'','Degustación').length; np = sgInvPers(M,'','Promotoría').length; }catch(e){}
+  return {v:vis.size, p:us.size, nd, np, f, t, mes:M.mes.nom};
+}
+function sgSlideHist(M){
+  const S = SG.hist, MN = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+  const per = {dic25:'Diciembre 2025 (vistazo)', a25:'Todo 2025', a26:'2026 (ene–jul)', todo:'Ene 2025 – Jul 2026'};
+  const sel = `<div class="sg-selrow"><label>Ver por <select onchange="sgHistSet('vista',this.value)"><option value="sem" ${S.vista==='sem'?'selected':''}>Semana</option><option value="mes" ${S.vista==='mes'?'selected':''}>Mes</option></select></label><label>Periodo <select onchange="sgHistSet('per',this.value)">${Object.keys(per).map(k=>`<option value="${k}" ${S.per===k?'selected':''}>${per[k]}</option>`).join('')}</select></label><span class="sg-note">Barras = visitas con evidencia (demo y promotoría) · línea = personas distintas que visitaron en el periodo · histórico hasta ${sgFmtCorta(SG_HIST.fin)} 2026</span></div>`;
+  let rows, titulo;
+  if(S.vista==='mes'){
+    let r = SG_HIST.mes;
+    if(S.per==='dic25') r = r.filter(x=>x.m>='2025-09' && x.m<='2026-02'); else if(S.per==='a25') r = r.filter(x=>x.m.startsWith('2025')); else if(S.per==='a26') r = r.filter(x=>x.m.startsWith('2026'));
+    rows = r.map(x=>({l:[MN[+x.m.slice(5)-1], x.m.slice(0,4)], pd:x.pd, pp:x.pp, vd:x.vd, vp:x.vp, inv:x.inv, k:x.m}));
+  } else {
+    let r = SG_HIST.sem;
+    if(S.per==='dic25') r = r.filter(x=>x.w>='2025-12-01' && x.w<='2025-12-31'); else if(S.per==='a25') r = r.filter(x=>x.w.startsWith('2025')); else if(S.per==='a26') r = r.filter(x=>x.w>='2026-01-01');
+    rows = r.map(x=>({l:[sgFmtCorta(x.w), x.w.slice(0,4)], pd:x.pd, pp:x.pp, vd:x.vd, vp:x.vp, inv:x.inv, k:x.w}));
+  }
+  if(!rows.length) return sgSlide('hist','PLANTILLA Y VISITAS','', sel+'<div class="sg-empty big">Sin datos para ese periodo.</div>', null, true);
+  const pers = x=>x.pd+x.pp;
+  const graf = sgSvgBarrasLinea(rows.map(x=>x.l), [{n:'Visitas demo', c:'#6e5b9a', v:rows.map(x=>x.vd)}, {n:'Visitas promotoría', c:'#9ac27b', v:rows.map(x=>x.vp)}], {n:'Personas con visita', v:rows.map(pers)});
+  const sum = k=>rows.reduce((a,x)=>a+x[k],0), tv = sum('vd')+sum('vp'), pMax = Math.max(...rows.map(pers)), pProm = rows.reduce((a,x)=>a+pers(x),0)/rows.length;
+  const kk = (l,v,e,cls)=>`<div class="sg-k"><span>${l}</span><b class="${cls||''}">${v}</b><em>${e||''}</em></div>`;
+  const kp = `<div class="sg-k6">${kk('PLANTILLA (PERSONAS CON VISITA)', sgN(pProm,0)+' prom.', 'máximo '+sgN(pMax)+' · '+per[S.per])}${kk('VISITAS TOTALES', sgN(tv), `${sgN(sum('vd'))} demo · ${sgN(sum('vp'))} promotoría`)}${kk('VISITAS POR PERSONA', sgN(tv/rows.length/Math.max(1,pProm),1), S.vista==='sem'?'por semana':'por mes')}${kk('INVERSIÓN EN DEMOS (EST.)', sgM(sum('inv')), 'nómina estimada por visita')}${kk('COSTO POR VISITA DEMO', sgM(sum('vd')>0?sum('inv')/sum('vd'):null), 'inversión ÷ visitas demo')}${kk('PERIODOS', rows.length, S.vista==='sem'?'semanas (inicia lunes)':'meses')}</div>`;
+  /* vistazo diciembre: contra noviembre 2025 y contra el mes en curso de 2026 */
+  const mDic = SG_HIST.mes.find(x=>x.m==='2025-12'), mNov = SG_HIST.mes.find(x=>x.m==='2025-11'), L = sgHistLive(M);
+  const dd = (a,b)=> b>0 ? `<b style="color:${a>=b?'var(--good)':'var(--bad)'}">${a>=b?'+':''}${sgN((a/b-1)*100,0)}%</b>` : '';
+  const vDic = mDic.vd+mDic.vp, vNov = mNov.vd+mNov.vp;
+  const num25 = {octubre:'2025-10', noviembre:'2025-11', diciembre:'2025-12'}[M.mes.k], mLY = SG_HIST.mes.find(x=>x.m===num25);
+  const lyTxt = mLY ? `<p>• <b>${M.mes.nom[0].toUpperCase()+M.mes.nom.slice(1)} 2026 a la fecha (S${M.weeks[0]}–S${M.sem}, app)</b>: ${sgN(L.v)} visitas con ${sgN(L.p)} personas distintas (${sgN(L.nd)} en degustación + ${sgN(L.np)} en promotoría, según equipo actual). Mes completo del año pasado: ${sgN(mLY.vd+mLY.vp)} visitas con ${sgN(mLY.pd+mLY.pp)} personas.</p>` : '';
+  const ins = `<div class="sg-box warn" style="margin-top:6px"><b>Vistazo diciembre 2025</b>
+    <p>• Diciembre 2025: <b>${sgN(vDic)} visitas</b> con <b>${sgN(mDic.pd+mDic.pp)} personas</b> (${sgN(vDic/(mDic.pd+mDic.pp),1)} visitas por persona) — ${dd(vDic,vNov)} vs noviembre (${sgN(vNov)} visitas, ${sgN(mNov.pd+mNov.pp)} personas).</p>
+    <p>• Inversión en demos: ${sgM(mDic.inv)} (${sgM(mDic.inv/mDic.vd)} por visita) y retorno de <b>$${mDic.ret.toFixed(2)}</b> de venta extra por cada $1${SG_HIST.mes.every(x=>x.ret==null||x.ret<=mDic.ret)?': el mes que mejor funcionó de todo el histórico':''}.</p>${lyTxt}</div>`;
+  const foot = `<div class="sg-foot" style="font-size:11px;line-height:1.3">Fuente: Histórico de visitas ODV corregido (la tienda manda sobre la cadena y el número) y Demo vs sin demo. Plantilla = personas distintas con al menos una visita en el periodo (no incluye vacaciones ni incapacidades sin visita). Inversión estimada con el sueldo diario por persona; no son cifras de nómina pagada.</div>`;
+  return sgSlide('hist', 'PLANTILLA Y VISITAS · VISTAZO DICIEMBRE 2025', 'Cómo ha cambiado la plantilla y el número de visitas · por semana o por mes', sel+kp+`<div class="sg-split"><div>${graf}</div><div>${ins}</div></div>`+foot, null, true);
 }
 
 /* ---------- construcción general ---------- */
 function sgConstruir(){
   const M = SG.M = sgModelo(SG.sem);
-  const cd = sgCaducidad(); const invTot = {};
-  M.combos.forEach(c=>invTot[c.cadena]=(invTot[c.cadena]||0)+(c.inv_actual||0));
-  const porCad = {}; SG_CAD.forEach(c=>porCad[c]=sgCadResumen(cd.filas.filter(r=>r.cadena===c), invTot[c]||0));
-  const total = sgCadResumen(cd.filas, Object.values(invTot).reduce((a,b)=>a+b,0));
-  const topProd = pcAgregar(cd.filas.filter(r=>!r.vencido&&r.dias<=90), r=>r.producto).sort((a,b)=>b.valor-a.valor)[0];
-  const CAD = {filas:cd.filas, todas:cd.todas, porCad, cadRes:{total, topProd}};
+  { const vw = document.getElementById('view-seguimiento'); if(vw) vw.classList.toggle('sg-t-cad', SG.tab==='cad'); }
+  SG.hoyCad = SG.tab==='cad' ? sgHoyCad() : null;
+  const CAD = sgCadArma(M, SG.hoyCad);
   SG.CAD = CAD;
-  if(SG.foro==='cuentas'){   // v180: Foro cuentas clave = resumen de la semanal (índice, resumen, equipo, 6 láminas por cadena, inversión y resumen ejecutivo)
-    const F = [sgSlideIndice(M), sgSlideResumen(M,CAD), sgSlideEquipo(M), sgSlideInvResumen(M)];
-    SG_CAD.forEach(c=>F.push(sgSlideCadena(M,c,CAD), sgSlideSku(M,c), sgSlideCoreLow(M,c,'core'), ...(sgTieneInn(c)?[sgSlideInn(M,c)]:[]), sgSlideCad1(M,c,CAD), sgSlideEjecCad(M,c,CAD)));
+  if(SG.tab==='cad'){   // v220: pestaña Caducidades (seguimiento semanal, al corte de la semana elegida)
+    sgConHoy(SG.hoyCad, ()=>{ SG.slides = [sgSlideCadSem(M,CAD)].concat(...SG_CAD.map(c=>[sgSlideCad1(M,c,CAD), sgSlideCad2(M,c,CAD)])); });
+    return;
+  }
+  if(SG.foro==='cuentas'){   // v180: Foro cuentas clave = resumen de la semanal. v220: sin láminas de caducidades; lámina 4 = inversión en demos, 5 = plantilla y visitas
+    const F = [sgSlideIndice(M), sgSlideResumen(M,CAD), sgSlideEquipo(M), sgSlideInv4(M), sgSlideHist(M), sgSlideInvResumen(M)];
+    SG_CAD.forEach(c=>F.push(sgSlideCadena(M,c,CAD), sgSlideSku(M,c), sgSlideCoreLow(M,c,'core'), ...(sgTieneInn(c)?[sgSlideInn(M,c)]:[])));
     F.push(sgSlideInversion(M), sgSlideInversion3(M), sgSlideInversion2(M), sgSlideEjec1(M,CAD));
     SG.slides = F; return;
   }
-  const S = [sgSlideIndice(M), sgSlideResumen(M,CAD), sgSlideEquipo(M), sgSlideInvResumen(M), sgSlideEquipoDet(M,'Centro'), sgSlideEquipoDet(M,'Foráneas')];
-  SG_CAD.forEach(c=>{ S.push(sgSlideCadena(M,c,CAD), sgSlideSku(M,c), sgSlidePorQue(M,c,CAD), sgSlidePorQue2(M,c), sgSlidePorQue4(M,c), ...(c==='HEB'?[]:[sgSlideCoreLow(M,c,'core'), sgSlideCoreLow(M,c,'low')]), ...(sgTieneInn(c)?[sgSlideInn(M,c)]:[]), sgSlideCad1(M,c,CAD), sgSlideCad2(M,c,CAD)); });
+  const S = [sgSlideIndice(M), sgSlideResumen(M,CAD), sgSlideEquipo(M), sgSlideInv4(M), sgSlideHist(M), sgSlideInvResumen(M), sgSlideEquipoDet(M,'Centro'), sgSlideEquipoDet(M,'Foráneas')];
+  SG_CAD.forEach(c=>{ S.push(sgSlideCadena(M,c,CAD), sgSlideSku(M,c), sgSlidePorQue(M,c,CAD), sgSlidePorQue2(M,c), sgSlidePorQue4(M,c), ...(c==='HEB'?[]:[sgSlideCoreLow(M,c,'core'), sgSlideCoreLow(M,c,'low')]), ...(sgTieneInn(c)?[sgSlideInn(M,c)]:[])); });
   S.push(sgSlideRuta(M,'Centro'), sgSlideControl(M,'Centro'), sgSlideRuta(M,'Foráneas'), sgSlideControl(M,'Foráneas'), sgSlideInversion(M), sgSlideInversion3(M), sgSlideInversion2(M), sgSlideInversion4(M), sgSlideInversion5(M), sgSlideEjec1(M,CAD), sgSlideEjec2(M,CAD));
   SG.slides = S;
 }
@@ -18255,7 +18462,7 @@ function sgIr(i){ SG.idx = Math.max(0, Math.min(SG.slides.length-1, i)); documen
 function sgIrId(id){ const i = SG.slides.findIndex(s=>s.id===id); if(i>=0) sgIr(i); }
 /* vuelve a armar (en su lugar) solo los slides indicados */
 function sgRehacer(builders){
-  SG.slides.forEach((s,i)=>{ const b = builders[s.id]; if(!b) return; SG.slides[i] = b(); const el = document.querySelector('#sgStage .sg-slide[data-i="'+i+'"]'); if(el) el.innerHTML = SG.slides[i].html; });
+  sgConHoy(SG.tab==='cad' ? SG.hoyCad : null, ()=>{ SG.slides.forEach((s,i)=>{ const b = builders[s.id]; if(!b) return; SG.slides[i] = b(); const el = document.querySelector('#sgStage .sg-slide[data-i="'+i+'"]'); if(el) el.innerHTML = SG.slides[i].html; }); });
 }
 function sgSetFil(c, g, v){
   sgFil(c)[g] = v;
