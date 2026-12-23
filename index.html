@@ -702,18 +702,13 @@ body.hub-on #catalogoGrid{grid-template-columns:repeat(auto-fill,minmax(220px,1f
 .hc-chk2{display:flex;align-items:center;gap:12px;margin-top:10px;font-weight:800;font-size:16px;color:#8a2c22;cursor:pointer}.hc-chk2 input{width:28px;height:28px;accent-color:#dd6b3a;flex:none}
 .hc-acc{margin-top:8px}.hc-acc label{display:block;font-size:13px;font-weight:700;color:#8a2c22;margin-bottom:4px}.hc-acc input{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border:2px solid #d9d1b4;border-radius:12px}
 .hc-acc input.campo-falta,.hc-q.campo-falta{border-color:#d33;background:#fff0f0}
+#cdFrame{width:100%;} #cdStage{position:relative; overflow:hidden; background:#fff; border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); margin:0 auto;}
+.sg-selrow{display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:0 0 8px; font-size:12.5px;} .sg-selrow label{display:flex; gap:6px; align-items:center; font-weight:700;} .sg-selrow select{font-family:inherit; font-size:12.5px; padding:4px 8px; border-radius:8px; border:1px solid var(--line); background:#fff;}
 </style>
 <style>
 /* ===== SEGUIMIENTO SEMANAL (slides) ===== */
 #view-seguimiento .sg-bar{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0 0 10px;}
 #view-seguimiento .sg-bar select, #view-seguimiento .sg-bar button{font-family:inherit; font-size:13px; padding:7px 12px; border-radius:9px; border:1px solid var(--line); background:#fff; color:var(--ink); cursor:pointer;}
-#view-seguimiento .sg-bar button.on{background:var(--ink); color:#fff; border-color:var(--ink); font-weight:700;}
-#view-seguimiento .sg-only-cad{display:none;}
-#view-seguimiento.sg-t-cad .sg-only-cad{display:inline;}
-#view-seguimiento.sg-t-cad .sg-only-pres{display:none;}
-.sg-selrow{display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:0 0 8px; font-size:12.5px;}
-.sg-selrow label{display:flex; gap:6px; align-items:center; font-weight:700;}
-.sg-selrow select{font-family:inherit; font-size:12.5px; padding:4px 8px; border-radius:8px; border:1px solid var(--line); background:#fff;}
 #view-seguimiento .sg-bar button.pri{background:var(--brand-dark); color:#fff; border-color:var(--brand-dark); font-weight:700;}
 #view-seguimiento .sg-bar .sp{flex:1;}
 #view-seguimiento .sg-hint{font-size:12px; color:var(--ink-soft); margin:0 0 10px;}
@@ -1548,9 +1543,7 @@ table.sg-t.ctl th{font-size:9px;padding:4px 4px;white-space:normal;line-height:1
       <p class="sg-hint">Hoja de trabajo para la junta semanal: sigue el orden de la presentación (resumen, equipo, cadenas, ruta e inversión). Usa las flechas del teclado, <b>▶ Presentar</b> para pantalla completa (tecla F; Esc para salir) o <b>Imprimir / PDF</b>. Todo se recalcula con los datos de la app.</p>
       <div class="sg-bar">
         <label>Semana <select id="sgSemana" onchange="sgCambiarSemana(this.value)"></select></label>
-        <button id="sgTabPres" class="on" onclick="sgTab('pres')">📊 Presentación</button><button id="sgTabCad" onclick="sgTab('cad')">⏰ Caducidades</button>
-        <label class="sg-only-pres">Foro <select id="sgForo" onchange="sgCambiarForo(this.value)"><option value="completo">Completo (detalle)</option><option value="cuentas">Foro cuentas clave (resumen)</option></select></label>
-        <label class="sg-only-cad">Cadena <select id="sgCadSel" onchange="sgIrCad(this.value)"><option value="">Todas (evolución)</option><option value="WALMART">Walmart</option><option value="LA COMER">La Comer</option><option value="SAMS">Sam's</option><option value="HEB">HEB</option></select></label>
+        <label>Foro <select id="sgForo" onchange="sgCambiarForo(this.value)"><option value="completo">Completo (detalle)</option><option value="cuentas">Foro cuentas clave (resumen)</option></select></label>
         <button onclick="sgIr(SG.idx-1)">‹ Anterior</button>
         <span id="sgPos" style="font-size:13px; color:var(--ink-soft);"></span>
         <button onclick="sgIr(SG.idx+1)">Siguiente ›</button>
@@ -1566,6 +1559,22 @@ table.sg-t.ctl th{font-size:9px;padding:4px 4px;white-space:normal;line-height:1
     </section>
 
     <!-- ---------- AVANCES KPIs (v185, solo KNAC01) ---------- -->
+    <section class="view" id="view-cadsem">
+      <h2 class="section-title sg-sec-title">⏰ Seguimiento semanal de caducidades</h2>
+      <p class="sg-hint">Aparte de la presentación: cómo va el riesgo de caducidad semana a semana y el detalle por cadena (familia, código, rango de días, CEDIS). Elige la semana y la cadena; todo se calcula al corte de esa semana.</p>
+      <div class="sg-bar">
+        <label>Semana <select id="cdSemana" onchange="cdCambiarSemana(this.value)"></select></label>
+        <label>Cadena <select id="cdCadSel" onchange="cdIrCad(this.value)"><option value="">Todas (evolución)</option><option value="WALMART">Walmart</option><option value="LA COMER">La Comer</option><option value="SAMS">Sam's</option><option value="HEB">HEB</option></select></label>
+        <button onclick="cdIr(SG.idx-1)">‹ Anterior</button>
+        <span id="cdPos" style="font-size:13px; color:var(--ink-soft);"></span>
+        <button onclick="cdIr(SG.idx+1)">Siguiente ›</button>
+        <span class="sp"></span>
+        <button onclick="sgCargarCadHist(true)" title="Volver a bajar el historial de caducidades">↻ Actualizar</button>
+        <span id="cdEstado" style="font-size:12px;"></span>
+      </div>
+      <div id="cdFrame"><div id="cdStage"></div></div>
+    </section>
+
     <section class="view" id="view-avances">
       <h2 class="section-title">📈 Avances KPIs · cómo la app nos ayuda a gestionar mejor al equipo</h2>
       <div class="sg-bar av-bar">
@@ -3998,6 +4007,7 @@ const ALL_TABS = [
   {key:'captura',       label:'Captura MEDI',                     perfiles:TODOS_PERFILES, vista:{escritorio:true, celular:true},  bloque:'ejecucion'},
   {key:'monitoreo',     label:'Monitoreo tiempo real',             perfiles:NO_EMBAJADOR,   vista:{escritorio:true, celular:true},  bloque:'ejecucion', disabled:true},
   {key:'seguimiento', label:'Seguimiento semanal',            perfiles:NO_EMBAJADOR,   soloUsuarios:['CNAC01','GNAC01','KNAC01','MNAC01','PNAC01'], vista:{escritorio:true, celular:false}, bloque:'retro'},
+  {key:'cadsem',     label:'Caducidades semanal',            perfiles:NO_EMBAJADOR,   soloUsuarios:['CNAC01','GNAC01','KNAC01','MNAC01','PNAC01'], vista:{escritorio:true, celular:false}, bloque:'retro'},
   {key:'avances',     label:'Avances KPIs',                   perfiles:NO_EMBAJADOR,   soloUsuarios:['KNAC01'], vista:{escritorio:true, celular:false}, bloque:'retro'},
   {key:'cumpventa',     label:'Cumplimiento de venta',             perfiles:TODOS_PERFILES, vista:{escritorio:true, celular:true},  bloque:'retro'},
   {key:'distribucion',  label:'Cumplimiento de distribución',      perfiles:TODOS_PERFILES, vista:{escritorio:true, celular:true},  bloque:'retro'},
@@ -4666,6 +4676,7 @@ function showView(key, btnEl){
   if(key==='reportes') renderReportes();
   if(key==='proxcaducar') renderProxCaducar();
   if(key==='seguimiento') renderSeguimiento();
+  if(key==='cadsem') cdRender();
   if(key==='avances') renderAvances();
   if(key==='captura'){ renderCheckinBar(); renderMisCapturas(); renderExtraTiendaBox(); }
   if(key==='planeacion'){ renderPlaneacion(); renderTareas(); }
@@ -17138,7 +17149,7 @@ function sgInvCalc(M, reg, modo, rol){
 /* ---------- SLIDES ---------- */
 
 /* v219: estimado de cierre de sell in por cadena (Torre de Control) + inversión "si hoy cerráramos" */
-const SG_TORRE_DEF = {fecha:'16 dic', mes:'diciembre', WALMART:{fact:1063668,cierre:2934806}, 'LA COMER':{fact:915978,cierre:1296979}, SAMS:{fact:1107078,cierre:2112768}, HEB:{fact:131201,cierre:208674}};
+const SG_TORRE_DEF = {fecha:'23 dic', mes:'diciembre', WALMART:{fact:2241817,cierre:2241817}, 'LA COMER':{fact:1167822,cierre:1674451}, SAMS:{fact:2112768,cierre:2112768}, HEB:{fact:131201,cierre:208674}};
 const SG_TORRE_KEY = 'sg_torre_v1', SG_META_KEY = 'sg_metainv_v1';
 function sgMetaGet(){ try{ return JSON.parse(localStorage.getItem(SG_META_KEY)||'{}')||{}; }catch(e){ return {}; } }
 function sgSetMeta(c, v){
@@ -18223,7 +18234,7 @@ function sgSlideIndice(M){
 
 /* ========== v220: pestaña Caducidades + lámina 4 Inversión en demos + lámina Plantilla y visitas (histórico) ========== */
 const SG_HIST = {"fuente":"Hist\u00f3rico visitas ODV corregido + Demo vs sin demo (ene-2025 a 29-jul-2026)","sem":[{"w":"2024-12-30","pd":14,"pp":0,"vd":38,"vp":0,"inv":17050.0},{"w":"2025-01-06","pd":16,"pp":0,"vd":77,"vp":0,"inv":34265.0},{"w":"2025-01-13","pd":16,"pp":0,"vd":65,"vp":0,"inv":28795.0},{"w":"2025-01-20","pd":11,"pp":0,"vd":51,"vp":0,"inv":22441.0},{"w":"2025-01-27","pd":16,"pp":0,"vd":66,"vp":0,"inv":29291.0},{"w":"2025-02-03","pd":15,"pp":0,"vd":65,"vp":0,"inv":29138.0},{"w":"2025-02-10","pd":15,"pp":0,"vd":45,"vp":0,"inv":20209.0},{"w":"2025-02-17","pd":5,"pp":0,"vd":22,"vp":0,"inv":10101.0},{"w":"2025-02-24","pd":5,"pp":0,"vd":25,"vp":0,"inv":11220.0},{"w":"2025-03-03","pd":5,"pp":0,"vd":25,"vp":0,"inv":10665.0},{"w":"2025-03-10","pd":15,"pp":0,"vd":52,"vp":0,"inv":21887.0},{"w":"2025-03-17","pd":15,"pp":0,"vd":69,"vp":0,"inv":28929.0},{"w":"2025-03-24","pd":15,"pp":0,"vd":69,"vp":0,"inv":28948.0},{"w":"2025-03-31","pd":16,"pp":0,"vd":80,"vp":0,"inv":34003.0},{"w":"2025-04-07","pd":16,"pp":0,"vd":77,"vp":0,"inv":32829.0},{"w":"2025-04-14","pd":14,"pp":0,"vd":54,"vp":0,"inv":23102.0},{"w":"2025-04-21","pd":14,"pp":0,"vd":68,"vp":0,"inv":29014.0},{"w":"2025-04-28","pd":14,"pp":0,"vd":69,"vp":0,"inv":29191.0},{"w":"2025-05-05","pd":16,"pp":0,"vd":67,"vp":0,"inv":28318.0},{"w":"2025-05-12","pd":17,"pp":0,"vd":82,"vp":0,"inv":34717.0},{"w":"2025-05-19","pd":17,"pp":0,"vd":73,"vp":0,"inv":30964.0},{"w":"2025-05-26","pd":17,"pp":0,"vd":74,"vp":0,"inv":31438.0},{"w":"2025-06-02","pd":17,"pp":0,"vd":83,"vp":0,"inv":35331.0},{"w":"2025-06-09","pd":17,"pp":0,"vd":73,"vp":0,"inv":31049.0},{"w":"2025-06-16","pd":18,"pp":0,"vd":82,"vp":0,"inv":34880.0},{"w":"2025-06-23","pd":18,"pp":0,"vd":76,"vp":0,"inv":32453.0},{"w":"2025-06-30","pd":18,"pp":0,"vd":85,"vp":0,"inv":39518.0},{"w":"2025-07-07","pd":17,"pp":0,"vd":74,"vp":0,"inv":34601.0},{"w":"2025-07-14","pd":17,"pp":0,"vd":73,"vp":0,"inv":34204.0},{"w":"2025-07-21","pd":17,"pp":0,"vd":75,"vp":0,"inv":35221.0},{"w":"2025-07-28","pd":19,"pp":0,"vd":92,"vp":0,"inv":41068.0},{"w":"2025-08-04","pd":17,"pp":0,"vd":88,"vp":0,"inv":37687.0},{"w":"2025-08-11","pd":19,"pp":0,"vd":103,"vp":0,"inv":43910.0},{"w":"2025-08-18","pd":18,"pp":0,"vd":96,"vp":0,"inv":40958.0},{"w":"2025-08-25","pd":19,"pp":0,"vd":101,"vp":0,"inv":42989.0},{"w":"2025-09-01","pd":18,"pp":0,"vd":90,"vp":0,"inv":40740.0},{"w":"2025-09-08","pd":19,"pp":0,"vd":95,"vp":0,"inv":43148.0},{"w":"2025-09-15","pd":17,"pp":0,"vd":81,"vp":0,"inv":36795.0},{"w":"2025-09-22","pd":19,"pp":0,"vd":91,"vp":0,"inv":41276.0},{"w":"2025-09-29","pd":19,"pp":0,"vd":99,"vp":0,"inv":46064.0},{"w":"2025-10-06","pd":21,"pp":0,"vd":104,"vp":0,"inv":49080.0},{"w":"2025-10-13","pd":21,"pp":0,"vd":113,"vp":0,"inv":53339.0},{"w":"2025-10-20","pd":21,"pp":0,"vd":110,"vp":0,"inv":52097.0},{"w":"2025-10-27","pd":21,"pp":0,"vd":108,"vp":0,"inv":52627.0},{"w":"2025-11-03","pd":23,"pp":0,"vd":72,"vp":0,"inv":37246.0},{"w":"2025-11-10","pd":22,"pp":0,"vd":109,"vp":0,"inv":56492.0},{"w":"2025-11-17","pd":22,"pp":0,"vd":106,"vp":0,"inv":54849.0},{"w":"2025-11-24","pd":20,"pp":0,"vd":121,"vp":0,"inv":62802.0},{"w":"2025-12-01","pd":21,"pp":0,"vd":115,"vp":0,"inv":61858.0},{"w":"2025-12-08","pd":21,"pp":0,"vd":116,"vp":0,"inv":62405.0},{"w":"2025-12-15","pd":21,"pp":0,"vd":118,"vp":0,"inv":63285.0},{"w":"2025-12-22","pd":20,"pp":0,"vd":110,"vp":0,"inv":59030.0},{"w":"2025-12-29","pd":20,"pp":0,"vd":108,"vp":0,"inv":57735.0},{"w":"2026-01-05","pd":20,"pp":0,"vd":108,"vp":0,"inv":57853.0},{"w":"2026-01-12","pd":20,"pp":0,"vd":106,"vp":0,"inv":56710.0},{"w":"2026-01-19","pd":19,"pp":0,"vd":103,"vp":0,"inv":54886.0},{"w":"2026-01-26","pd":20,"pp":0,"vd":105,"vp":0,"inv":55486.0},{"w":"2026-02-02","pd":20,"pp":0,"vd":93,"vp":0,"inv":46248.0},{"w":"2026-02-09","pd":20,"pp":0,"vd":104,"vp":0,"inv":51537.0},{"w":"2026-02-16","pd":20,"pp":0,"vd":106,"vp":0,"inv":52616.0},{"w":"2026-02-23","pd":18,"pp":0,"vd":77,"vp":0,"inv":37851.0},{"w":"2026-03-02","pd":19,"pp":0,"vd":83,"vp":0,"inv":39965.0},{"w":"2026-03-09","pd":18,"pp":0,"vd":95,"vp":0,"inv":45945.0},{"w":"2026-03-16","pd":19,"pp":0,"vd":83,"vp":0,"inv":40200.0},{"w":"2026-03-23","pd":18,"pp":0,"vd":105,"vp":0,"inv":50806.0},{"w":"2026-03-30","pd":17,"pp":0,"vd":65,"vp":0,"inv":31495.0},{"w":"2026-04-06","pd":19,"pp":0,"vd":104,"vp":0,"inv":50507.0},{"w":"2026-04-13","pd":18,"pp":0,"vd":97,"vp":0,"inv":46939.0},{"w":"2026-04-20","pd":18,"pp":2,"vd":86,"vp":26,"inv":41675.0},{"w":"2026-04-27","pd":18,"pp":2,"vd":82,"vp":16,"inv":39516.0},{"w":"2026-05-04","pd":19,"pp":3,"vd":103,"vp":77,"inv":48892.0},{"w":"2026-05-11","pd":19,"pp":3,"vd":109,"vp":79,"inv":51669.0},{"w":"2026-05-18","pd":21,"pp":3,"vd":110,"vp":77,"inv":52274.0},{"w":"2026-05-25","pd":21,"pp":3,"vd":112,"vp":74,"inv":53679.0},{"w":"2026-06-01","pd":21,"pp":3,"vd":97,"vp":73,"inv":46155.0},{"w":"2026-06-08","pd":20,"pp":3,"vd":108,"vp":70,"inv":51242.0},{"w":"2026-06-15","pd":20,"pp":3,"vd":110,"vp":82,"inv":52183.0},{"w":"2026-06-22","pd":20,"pp":3,"vd":115,"vp":82,"inv":54507.0},{"w":"2026-06-29","pd":20,"pp":3,"vd":111,"vp":78,"inv":54083.0},{"w":"2026-07-06","pd":20,"pp":3,"vd":107,"vp":75,"inv":52583.0},{"w":"2026-07-13","pd":20,"pp":3,"vd":113,"vp":81,"inv":55665.0},{"w":"2026-07-20","pd":20,"pp":3,"vd":104,"vp":85,"inv":51422.0},{"w":"2026-07-27","pd":17,"pp":3,"vd":50,"vp":41,"inv":24650.0}],"mes":[{"m":"2025-01","pd":16,"pp":0,"vd":273,"vp":0,"inv":121142.0,"vso":266,"vcon":910,"vsin":660,"extra":66534,"ret":0.55},{"m":"2025-02","pd":16,"pp":0,"vd":174,"vp":0,"inv":78429.0,"vso":167,"vcon":1061,"vsin":656,"extra":67709,"ret":0.86},{"m":"2025-03","pd":16,"pp":0,"vd":230,"vp":0,"inv":96725.0,"vso":207,"vcon":1262,"vsin":698,"extra":116718,"ret":1.21},{"m":"2025-04","pd":16,"pp":0,"vd":302,"vp":0,"inv":128778.0,"vso":269,"vcon":1102,"vsin":648,"extra":122069,"ret":0.95},{"m":"2025-05","pd":17,"pp":0,"vd":322,"vp":0,"inv":136339.0,"vso":271,"vcon":1254,"vsin":696,"extra":151202,"ret":1.11},{"m":"2025-06","pd":18,"pp":0,"vd":332,"vp":0,"inv":141396.0,"vso":281,"vcon":1296,"vsin":687,"extra":171174,"ret":1.21},{"m":"2025-07","pd":20,"pp":0,"vd":345,"vp":0,"inv":161540.0,"vso":309,"vcon":1243,"vsin":662,"extra":179472,"ret":1.11},{"m":"2025-08","pd":19,"pp":0,"vd":436,"vp":0,"inv":186038.0,"vso":371,"vcon":1201,"vsin":680,"extra":193452,"ret":1.04},{"m":"2025-09","pd":19,"pp":0,"vd":382,"vp":0,"inv":173247.0,"vso":338,"vcon":938,"vsin":553,"extra":129952,"ret":0.75},{"m":"2025-10","pd":21,"pp":0,"vd":473,"vp":0,"inv":223321.0,"vso":438,"vcon":1089,"vsin":599,"extra":214449,"ret":0.96},{"m":"2025-11","pd":23,"pp":0,"vd":444,"vp":0,"inv":229988.0,"vso":442,"vcon":1309,"vsin":710,"extra":264882,"ret":1.15},{"m":"2025-12","pd":21,"pp":0,"vd":511,"vp":0,"inv":274410.0,"vso":511,"vcon":1787,"vsin":662,"extra":575040,"ret":2.1},{"m":"2026-01","pd":20,"pp":0,"vd":461,"vp":0,"inv":246411.0,"vso":461,"vcon":1184,"vsin":683,"extra":231119,"ret":0.94},{"m":"2026-02","pd":20,"pp":0,"vd":381,"vp":0,"inv":188956.0,"vso":381,"vcon":1255,"vsin":667,"extra":223960,"ret":1.19},{"m":"2026-03","pd":20,"pp":0,"vd":416,"vp":0,"inv":201117.0,"vso":416,"vcon":1138,"vsin":676,"extra":192255,"ret":0.96},{"m":"2026-04","pd":19,"pp":2,"vd":366,"vp":26,"inv":177402.0,"vso":366,"vcon":1218,"vsin":712,"extra":184957,"ret":1.04},{"m":"2026-05","pd":21,"pp":3,"vd":468,"vp":323,"inv":222765.0,"vso":468,"vcon":1273,"vsin":746,"extra":246568,"ret":1.11},{"m":"2026-06","pd":21,"pp":3,"vd":464,"vp":337,"inv":220246.0,"vso":464,"vcon":1181,"vsin":708,"extra":219462,"ret":1.0},{"m":"2026-07","pd":20,"pp":3,"vd":451,"vp":330,"inv":222243.0,"vso":451,"vcon":1241,"vsin":707,"extra":240903,"ret":null}],"fin":"2026-07-29"};
-SG.tab = 'pres'; SG.inv4 = null; SG.hist = {vista:'sem', per:'dic25'}; SG.hoyCad = null;
+SG.inv4 = null; SG.stage = 'sgStage'; SG.hist = {vista:'sem', per:'dic25'}; SG.hoyCad = null;
 /* fecha "de hoy" simulada (corte de semana) para recalcular caducidades como estaban al cierre de una semana */
 function sgConHoy(hoy, fn){ const k = window._sgHoy; window._sgHoy = hoy||null; try{ return fn(); } finally{ window._sgHoy = k; } }
 function sgHoyCad(){ return sgConHoy(null, ()=>{ const t = sgFechasSemana(SG.sem)[1], h = todayISO(); return t<h ? t : h; }); }
@@ -18299,14 +18310,77 @@ function sgSlideCadSem(M, CAD){
   <div class="sg-foot">Cada semana se recalcula como si hoy fuera su domingo: solo cuentan las capturas hechas hasta ese día y los días para caducar se miden desde ahí. La velocidad de venta usada para estimar el riesgo es la actual de cada tienda. Usa la barra de arriba para cambiar de semana y las láminas siguientes para el detalle por cadena (familia, código, rango de días, CEDIS).</div>`;
   return sgSlide('cadsem', 'SEGUIMIENTO SEMANAL DE CADUCIDADES', 'Cierre de la semana '+SG.sem+' · las 4 cadenas', body, null, true);
 }
-function sgTab(v){
-  SG.tab = v==='cad' ? 'cad' : 'pres'; SG.idx = 0;
-  const vw = document.getElementById('view-seguimiento'); if(vw) vw.classList.toggle('sg-t-cad', SG.tab==='cad');
-  ['sgTabPres','sgTabCad'].forEach(id=>{ const b=document.getElementById(id); if(b) b.classList.toggle('on', (id==='sgTabCad')===(SG.tab==='cad')); });
-  if(_sgCapsEstado.cargando) return renderSeguimiento(true);
-  sgConstruir(); const j=document.getElementById('sgJump'); if(j) j.innerHTML=''; sgPaint();
+/* ---------- vista aparte: CADUCIDADES SEMANAL (su propia pestaña; el historial se baja aquí y en segundo plano, ya no frena la presentación) ---------- */
+let _cdEstado = {cargando:false, ok:false, n:0, err:null};
+async function sgCargarCadHist(forzar){
+  if(_cdEstado.cargando || (_cdEstado.ok && !forzar)) return;
+  if(typeof db==='undefined' || !db){ _cdEstado = {cargando:false, ok:false, n:0, err:'sin conexión a la nube'}; cdPintaEstado(); return; }
+  _cdEstado = {cargando:true, ok:false, n:0, err:null}; cdPintaEstado(); try{ sgPintaEstadoCaps(); }catch(e){}
+  try{
+    let lastC = null, tot = 0;
+    for(let pg=0; pg<80; pg++){
+      let q = db.collection('capturas_medi').where('tipo','==','caducidad').limit(300);
+      if(lastC) q = q.startAfter(lastC);
+      const snap = await q.get();
+      if(snap.empty) break;
+      snap.docs.forEach(dc=>{ if(!_sgCapsExtra.has(dc.id)) _sgCapsExtra.set(dc.id, aligerarRegistro({...dc.data(), id: dc.id})); tot++; });
+      lastC = snap.docs[snap.docs.length-1];
+      _cdEstado.n = tot; cdPintaEstado(); try{ sgPintaEstadoCaps(); }catch(e){}
+      if(snap.size<300) break;
+    }
+    _cdEstado = {cargando:false, ok:true, n:tot, err:null};
+  }catch(e){ console.warn('sgCargarCadHist', e); _cdEstado = {cargando:false, ok:false, n:_cdEstado.n, err:(e&&(e.code||e.message))||String(e)}; }
+  cdPintaEstado(); try{ sgPintaEstadoCaps(); }catch(e){}
+  try{
+    const vc = document.getElementById('view-cadsem'); if(vc && vc.classList.contains('active')) cdRender();
+    const vs = document.getElementById('view-seguimiento'); if(vs && vs.classList.contains('active') && !SG.pres && !_sgCapsEstado.cargando && _sgCapsEstado.ok) renderSeguimiento(true);
+  }catch(e){}
 }
-function sgIrCad(v){ if(!v) return sgIrId('cadsem'); sgIrId('cad1_'+v); }
+function cdPintaEstado(){
+  const el = document.getElementById('cdEstado'); if(!el) return; const E = _cdEstado;
+  el.textContent = E.cargando ? ('⏳ Bajando el historial de caducidades… '+E.n) : (E.ok ? ('✓ Historial cargado ('+E.n+' capturas)') : (E.err ? ('⚠ No se pudo bajar el historial ('+E.err+'). Da Actualizar.') : ''));
+  el.style.color = E.ok ? 'var(--ink-soft)' : (E.err ? 'var(--bad)' : 'var(--warn)');
+  const en = document.getElementById('cdCargandoN'); if(en) en.textContent = E.n;
+}
+function cdEscala(){
+  const st = document.getElementById('cdStage'), wrap = document.getElementById('cdFrame'); if(!st||!wrap) return;
+  const sc = wrap.clientWidth/1280; st.style.width = '100%'; st.style.height = (720*sc)+'px';
+  st.querySelectorAll('.sg-slide').forEach(el=>{ el.style.transform = 'scale('+sc+')'; });
+}
+function cdIr(i){
+  SG.idx = Math.max(0, Math.min((SG.slides||[]).length-1, i));
+  document.querySelectorAll('#cdStage .sg-slide').forEach(el=>el.classList.toggle('on', +el.dataset.i===SG.idx));
+  const p = document.getElementById('cdPos'); if(p) p.textContent = (SG.idx+1)+' / '+SG.slides.length;
+  const s = SG.slides[SG.idx], cs = document.getElementById('cdCadSel');
+  if(s && cs){ const m = /^cad[12]_(.+)$/.exec(s.id); cs.value = m ? m[1] : ''; }
+}
+function cdIrCad(v){ const i = SG.slides.findIndex(s=>s.id===(v?'cad1_'+v:'cadsem')); if(i>=0) cdIr(i); }
+function cdCambiarSemana(v){ SG.sem = Number(v); const keep = SG.slides[SG.idx] && SG.slides[SG.idx].id; cdRender(keep); }
+function cdRender(keepId){
+  if(!currentUser || !SG_USUARIOS.includes(currentUser.usuario)) return;
+  if(SG.sem==null) SG.sem = sgSemanaDefault();
+  const st = document.getElementById('cdStage'); if(!st) return;
+  const sel = document.getElementById('cdSemana');
+  if(sel && !sel.options.length) sel.innerHTML = sgTodasSemanas().map(w=>`<option value="${w}">${w>=49?'Dic':(w>=45?'Nov':'Oct')} · Semana ${w} (${sgFmtCorta(sgFechasSemana(w)[0])}–${sgFmtCorta(sgFechasSemana(w)[1])})</option>`).join('');
+  if(sel) sel.value = String(SG.sem);
+  if(!_cdEstado.ok && !_cdEstado.cargando && !_cdEstado.err){ sgCargarCadHist(false); }
+  if(_cdEstado.cargando){ st.style.height = 'auto'; st.innerHTML = '<div class="sg-empty big">⏳ Bajando el historial de caducidades… <b id="cdCargandoN">'+_cdEstado.n+'</b><br><span style="font-size:13px;">Se arma sola al terminar. Esta pantalla ya no frena la presentación del Seguimiento.</span></div>'; return; }
+  try{
+    SG.stage = 'cdStage';
+    const M = SG.M = sgModelo(SG.sem); SG.hoyCad = sgHoyCad(); SG.CAD = sgCadArma(M, SG.hoyCad);
+    const CAD = SG.CAD;
+    sgConHoy(SG.hoyCad, ()=>{ SG.slides = [sgSlideCadSem(M,CAD)].concat(...SG_CAD.map(c=>[sgSlideCad1(M,c,CAD), sgSlideCad2(M,c,CAD)])); });
+    st.innerHTML = SG.slides.map((s,i)=>`<div class="sg-slide" data-i="${i}">${s.html}</div>`).join('');
+    const i0 = keepId ? SG.slides.findIndex(s=>s.id===keepId) : 0;
+    cdEscala(); cdIr(i0>=0 ? i0 : 0); cdPintaEstado();
+  }catch(e){ console.error('cdRender', e); st.innerHTML = '<div class="sg-empty big">No pude armar las caducidades: '+sgEsc(e.message)+'</div>'; }
+}
+window.addEventListener('resize', ()=>{ try{ const v=document.getElementById('view-cadsem'); if(v && v.classList.contains('active')) cdEscala(); }catch(e){} });
+document.addEventListener('keydown', e=>{
+  const v = document.getElementById('view-cadsem'); if(!v || !v.classList.contains('active')) return;
+  if(/INPUT|SELECT|TEXTAREA/.test((e.target||{}).tagName||'')) return;
+  if(e.key==='ArrowRight'||e.key==='PageDown'){ e.preventDefault(); cdIr(SG.idx+1); } else if(e.key==='ArrowLeft'||e.key==='PageUp'){ e.preventDefault(); cdIr(SG.idx-1); }
+});
 /* ---------- LÁMINA 4: Inversión en demos (año / mes / semana) ---------- */
 function sgInv4Est(){ const I = SG.inv4 || (SG.inv4 = {anio:2026, sem:SG.sem, m25:'2025-12', w25:''}); if(!sgTodasSemanas().includes(I.sem)) I.sem = SG.sem; return I; }
 function sgInv4Re(){ sgRehacer({inv4:()=>sgSlideInv4(SG.M)}); }
@@ -18358,7 +18432,7 @@ function sgSlideInv4(M0){
     <p>• En el mes las demos cuestan <b>${sgM(CD.totMes)}</b> = <b>${d1(sgPct(CD.totMes,CD.sellMesSI))}</b> del sell out a costo de las tiendas que atienden (${d1(sgPct(CD.totSem,CD.sellSemSI))} en la semana S${M.sem}).</p>
     <p>• Contra sell in: <b>${d1(sgPct(CD.totMes,T.fact))}</b> de lo facturado a la fecha; si seguimos a este ritmo cerramos con ${sgM(proy)} = <b>${d1(sgPct(proy,T.cierre))}</b> de la proyección${IC.fuente==='torre'?' de la Torre':' (estimada con el ritmo de la app; falta la proyección de la Torre)'}.</p>
     ${rk.length>1?`<p>• Donde más pesa: <b>${SG_NOM[rk[0].c]}</b> (${d1(rk[0].p)} del sell out); donde menos: <b>${SG_NOM[rk[rk.length-1].c]}</b> (${d1(rk[rk.length-1].p)}).</p>`:''}${ly}</div>`;
-  const foot = `<div class="sg-foot" style="font-size:11px;line-height:1.3">Costo de demos = nómina de degustación + tickets + material. Sell out a costo = piezas × costo de factura 2026 de las tiendas que atienden las demos. Sell in y proyección: Torre de Control (editable). Inversión proyectada = costo a la fecha ÷ días transcurridos × días del periodo.</div>`;
+  const foot = `<div class="sg-foot" style="font-size:11px;line-height:1.3">Costo demos = nómina + tickets + material · sell out a costo = piezas × costo de factura 2026 · inversión proyectada = costo a la fecha ÷ días × días del periodo.</div>`;
   return sgSlide('inv4', 'INVERSIÓN EN DEMOS · MES, SEMANA Y AÑO', `Cuánto cuestan las demos y qué parte del sell out y del sell in representan · semana ${M.sem}`, sel+kp+tbl+ed+ins+foot, null, true);
 }
 function sgSlideInv4_25(I, selAnio){
@@ -18422,14 +18496,9 @@ function sgSlideHist(M){
 /* ---------- construcción general ---------- */
 function sgConstruir(){
   const M = SG.M = sgModelo(SG.sem);
-  { const vw = document.getElementById('view-seguimiento'); if(vw) vw.classList.toggle('sg-t-cad', SG.tab==='cad'); }
-  SG.hoyCad = SG.tab==='cad' ? sgHoyCad() : null;
-  const CAD = sgCadArma(M, SG.hoyCad);
+  SG.stage = 'sgStage'; SG.hoyCad = null;
+  const CAD = sgCadArma(M, null);
   SG.CAD = CAD;
-  if(SG.tab==='cad'){   // v220: pestaña Caducidades (seguimiento semanal, al corte de la semana elegida)
-    sgConHoy(SG.hoyCad, ()=>{ SG.slides = [sgSlideCadSem(M,CAD)].concat(...SG_CAD.map(c=>[sgSlideCad1(M,c,CAD), sgSlideCad2(M,c,CAD)])); });
-    return;
-  }
   if(SG.foro==='cuentas'){   // v180: Foro cuentas clave = resumen de la semanal. v220: sin láminas de caducidades; lámina 4 = inversión en demos, 5 = plantilla y visitas
     const F = [sgSlideIndice(M), sgSlideResumen(M,CAD), sgSlideEquipo(M), sgSlideInv4(M), sgSlideHist(M), sgSlideInvResumen(M)];
     SG_CAD.forEach(c=>F.push(sgSlideCadena(M,c,CAD), sgSlideSku(M,c), sgSlideCoreLow(M,c,'core'), ...(sgTieneInn(c)?[sgSlideInn(M,c)]:[])));
@@ -18462,7 +18531,7 @@ function sgIr(i){ SG.idx = Math.max(0, Math.min(SG.slides.length-1, i)); documen
 function sgIrId(id){ const i = SG.slides.findIndex(s=>s.id===id); if(i>=0) sgIr(i); }
 /* vuelve a armar (en su lugar) solo los slides indicados */
 function sgRehacer(builders){
-  sgConHoy(SG.tab==='cad' ? SG.hoyCad : null, ()=>{ SG.slides.forEach((s,i)=>{ const b = builders[s.id]; if(!b) return; SG.slides[i] = b(); const el = document.querySelector('#sgStage .sg-slide[data-i="'+i+'"]'); if(el) el.innerHTML = SG.slides[i].html; }); });
+  sgConHoy(SG.stage==='cdStage' ? SG.hoyCad : null, ()=>{ SG.slides.forEach((s,i)=>{ const b = builders[s.id]; if(!b) return; SG.slides[i] = b(); const el = document.querySelector('#'+(SG.stage||'sgStage')+' .sg-slide[data-i="'+i+'"]'); if(el) el.innerHTML = SG.slides[i].html; }); });
 }
 function sgSetFil(c, g, v){
   sgFil(c)[g] = v;
@@ -18519,18 +18588,6 @@ async function sgCargarCapturas(forzar){
       _sgCapsEstado.n = total; sgPintaEstadoCaps();
       if(snap.size<200) break;
     }
-    /* caducidad: los lotes se capturan semanas antes, así que se baja TODO el historial de caducidad (sin fotos) */
-    let lastC = null, totC = 0;
-    for(let pg=0; pg<80; pg++){
-      let q = db.collection('capturas_medi').where('tipo','==','caducidad').limit(300);
-      if(lastC) q = q.startAfter(lastC);
-      const snap = await q.get();
-      if(snap.empty) break;
-      snap.docs.forEach(dc=>{ if(!_sgCapsExtra.has(dc.id)) _sgCapsExtra.set(dc.id, aligerarRegistro({...dc.data(), id: dc.id})); totC++; });
-      lastC = snap.docs[snap.docs.length-1];
-      _sgCapsEstado.n = _sgCapsExtra.size; sgPintaEstadoCaps();
-      if(snap.size<300) break;
-    }
     _sgCapsEstado = {cargando:false, ok:true, n:_sgCapsExtra.size, err:null, desde:ini};
   }catch(e){
     console.warn('sgCargarCapturas', e);
@@ -18538,12 +18595,13 @@ async function sgCargarCapturas(forzar){
   }
   sgPintaEstadoCaps();
   try{ const v=document.getElementById('view-seguimiento'); if(v && v.classList.contains('active')) renderSeguimiento(true); }catch(e){}
+  try{ sgCargarCadHist(false); }catch(e){}   /* v220: el historial de caducidades baja en segundo plano */
 }
 function sgPintaEstadoCaps(){
   const en = document.getElementById('sgCargandoN'); if(en) en.textContent = _sgCapsEstado.n;
   const el = document.getElementById('sgEstadoCaps'); if(!el) return; const E=_sgCapsEstado;
   const ex = window._sgCadExcl||[]; const aviso = ex.length ? (' · ⚠ '+ex.length+' captura(s) de caducidad con piezas fuera de lo normal excluida(s): '+ex.slice(0,3).map(r=>r.producto+' / '+r.tienda+' / '+r.piezas+' pzas ('+(r.persona||r.usuario)+', '+String(r.diaCap||'').slice(0,10)+')').join('; ')+(ex.length>3?'…':'')) : '';
-  el.textContent = (E.cargando ? ('⏳ Cargando capturas del equipo del mes… '+E.n) : (E.ok ? ('✓ Capturas del mes cargadas ('+E.n+')') : (E.err ? ('⚠ No se pudieron cargar las capturas del mes ('+E.err+'). Ruta y charolas pueden salir incompletas; da Actualizar.') : ''))) + aviso;
+  el.textContent = (E.cargando ? ('⏳ Cargando capturas del equipo del mes… '+E.n) : (E.ok ? ('✓ Capturas del mes cargadas ('+E.n+')'+(_cdEstado.cargando?' · ⏳ historial de caducidades en segundo plano ('+_cdEstado.n+')':'')) : (E.err ? ('⚠ No se pudieron cargar las capturas del mes ('+E.err+'). Ruta y charolas pueden salir incompletas; da Actualizar.') : ''))) + aviso;
   el.style.color = E.ok ? 'var(--ink-soft)' : (E.err ? 'var(--bad)' : 'var(--warn)');
 }
 function renderSeguimiento(sinRecarga){
